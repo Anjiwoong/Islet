@@ -65,6 +65,8 @@ public final class KeyboardCleanFeature: NSObject, IsletFeature, ObservableObjec
             MainActor.assumeIsolated { self?.tick() }
         }
         IsletFeatureStatus.post()
+        IsletEvents.post(IsletEvent(kind: .keyboardClean, symbol: "keyboard.badge.ellipsis", title: "키보드 청소 시작",
+                                    detail: "\(KeyboardCleanCountdown.format(settings.durationSeconds)) 후 자동 해제"))
         return true
     }
 
@@ -77,6 +79,7 @@ public final class KeyboardCleanFeature: NSObject, IsletFeature, ObservableObjec
         guard isActive else { return }
         isActive = false
         IsletFeatureStatus.post()
+        IsletEvents.post(IsletEvent(kind: .keyboardClean, symbol: "keyboard", title: "키보드 청소 끝", detail: "키 입력이 다시 동작합니다"))
     }
 
     private func tick() {

@@ -17,7 +17,7 @@
 | 앱 삭제 | `Uninstaller` | ✅ 구현 |
 | 잠자기 방지 | `KeepAwake` | ✅ 구현 |
 | 키보드 청소 모드 | `KeyboardClean` | ✅ 구현 |
-| 다이내믹 아일랜드 (알림·음악, 외장 모니터 상단 중앙 포함) | `Island` | 준비 중 |
+| 다이내믹 아일랜드 (음악·이벤트, 외장 모니터 상단 중앙 포함) | `Island` | ✅ 구현 |
 
 ## 빌드 & 실행
 
@@ -119,6 +119,28 @@ Magnet 공식 사이트(magnet.crowdcafe.com)에는 기본 단축키 표가 없�
 - 단축키를 바꾸거나 지울 수 있고 **단축키 기본값으로 되돌리기** 도 있습니다. 설정은 `window.shortcuts`, `window.snapEnabled` 키에 저장됩니다.
 - 메뉴바·Dock 을 뺀 영역(visibleFrame) 기준으로 정렬하며, 창이 가장 많이 걸친 화면을 기준으로 합니다. 경계는 반올림해 이웃한 영역끼리 틈이 없습니다.
 
+### 다이내믹 아일랜드
+
+- 모든 화면의 **상단 가운데**에 검은 알약이 뜹니다.
+  - 노치 화면: 노치를 감싸는 모양 (재생 중이면 왼쪽에 앨범 아트, 오른쪽에 재생 표시 막대).
+  - 노치 없는 화면(외장 모니터 등): **메뉴바 아래**에 떠 있는 알약(기본) 또는 **메뉴바 위에 겹쳐** 노치처럼 화면 맨 위에 붙는 모양 — 설정에서 선택.
+- **마우스를 올리거나 클릭**하면 펼쳐집니다 (클릭하면 고정, 바깥을 클릭하면 접힘). 설정에서 "올리면 펼치기"를 끄면 클릭으로만 펼칩니다.
+- **음악 컨트롤**: 제목·아티스트·앨범·앨범 아트, 재생/일시정지·이전·다음, 진행 막대(끌어서 이동). Apple Music·Spotify·브라우저 등 시스템 "지금 재생 중"에 잡히는 모든 앱이 대상입니다.
+- **이벤트 표시** (약 2초): 잠자기 방지 켜짐/꺼짐, 입력기 전환, 키보드 청소 시작/끝, 곡 변경, 충전 연결/분리·배터리 부족(20·10·5%), 블루투스 기기(AirPods 등) 연결/해제, 볼륨·음소거, 내장 디스플레이 밝기. 종류별로 끌 수 있고 **테스트 이벤트 보내기** 버튼이 있습니다.
+- 설정 창 **다이내믹 아일랜드** 탭: 화면별 켜기/끄기, 노치 없는 화면 위치, 전체화면 앱에서 숨기기(기본 켬), 음악 표시, 이벤트 종류. 설정은 `island.settings` 키에 저장됩니다.
+
+**지금 재생 중 정보를 읽는 방법:** macOS 15.4 부터 일반 앱은 비공개 MediaRemote 프레임워크를 쓸 수 없게 막혔습니다.
+Islet 은 [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter)(BSD-3, `ThirdParty/` 에 포함) 방식으로 우회합니다:
+MediaRemote 사용이 허용된 시스템 바이너리 `/usr/bin/perl` 이 어댑터 프레임워크를 로드해 재생 정보를 JSON 으로 내보내고, Islet 은 그 출력을 읽고 `send`/`seek` 명령으로 제어합니다.
+`scripts/build-app.sh` 가 어댑터를 빌드해 `Islet.app/Contents/Resources/MediaRemoteAdapter/` 에 넣습니다 (`swift run` 으로 실행할 때는 먼저 `scripts/build-mediaremote-adapter.sh` 를 한 번 실행).
+어댑터가 없거나 오류로 끝나면 **Apple Music·Spotify AppleScript 폴백**(1.5초마다 조회)으로 자동 전환하며, 설정 탭의 "정보 출처"에 현재 방식이 표시됩니다.
+
+**다른 앱 알림은 표시하지 않습니다 (한계).** macOS 에는 다른 앱의 시스템 알림을 읽거나 가로채는 공개 API 가 없습니다 (`UNUserNotificationCenter` 는 자기 앱 알림만 다룸). 검토한 우회책과 채택하지 않은 이유:
+- 알림 센터 데이터베이스(`~/Library/Group Containers/group.com.apple.usernoted/db2/db`) 읽기 — 전체 디스크 접근 권한이 필요하고, 비공개 형식이라 OS 업데이트마다 깨질 수 있으며 실시간이 아님.
+- 손쉬운 사용 API 로 알림 센터 배너 창의 글자 읽기 — 배너가 이미 화면에 뜬 뒤라 의미가 적고, 시스템 UI 구조가 바뀌면 깨짐.
+- 비공개 usernoted XPC/프레임워크 — Apple 전용 권한(entitlement)이 필요해 서드파티 앱은 사용 불가.
+그래서 Islet 자체 이벤트와 시스템 상태 변화(전원·블루투스·볼륨·밝기)만 표시합니다. 볼륨·밝기를 바꾸면 macOS 기본 HUD 도 함께 뜹니다.
+
 ### 키보드 청소 모드
 
 - 메뉴바 메뉴 **키보드 청소 모드 시작 (1:00)** 또는 설정 창 **키보드 청소** 탭의 **지금 시작**.
@@ -160,6 +182,7 @@ Magnet 공식 사이트(magnet.crowdcafe.com)에는 기본 단축키 표가 없�
 - **앱 스위처**도 손쉬운 사용 권한을 씁니다 (없으면 보이는 창만 앱 단위로 전환). 썸네일은 **화면 및 시스템 오디오 녹음** 권한이 필요하며, 없으면 아이콘만 보입니다. 설정 창 앱 스위처 탭에 두 권한의 안내·요청 버튼이 있습니다. 화면 기록 권한은 켠 뒤 Islet 을 재시작해야 적용될 수 있습니다.
 - **앱 삭제**는 기본적으로 권한이 필요 없지만, 다른 앱의 `~/Library/Containers` 등을 읽거나 옮길 때 macOS 가 "다른 앱의 데이터에 접근" 확인을 띄울 수 있고, `/Applications` 의 앱이 root 소유(일부 App Store·설치 프로그램 앱)이면 휴지통 이동이 실패할 수 있습니다 (실패 메시지가 표시됩니다 — 그때는 Finder 에서 삭제). 시스템 설정 › 개인정보 보호 및 보안 › 앱 관리 권한을 요구할 수도 있습니다.
 - **키보드 청소 모드**는 키 입력을 가로채 막기 위해 **손쉬운 사용** 권한이 필요합니다 (활성 `CGEventTap`). 환경에 따라 **입력 모니터링** 권한을 추가로 요구할 수 있으니, 권한을 켰는데도 시작이 실패하면 시스템 설정 › 개인정보 보호 및 보안 › 입력 모니터링에서도 Islet 을 켜고 재시작하세요.
+- **다이내믹 아일랜드**: 기본 표시·음악 정보(MediaRemote 어댑터)·전원·볼륨·밝기는 권한이 필요 없습니다. 블루투스 기기 알림은 처음에 **블루투스** 권한을, AppleScript 폴백을 쓸 때는 Music/Spotify **자동화** 권한("Islet 이 Spotify 를 제어하려고 합니다")을 묻습니다. 밝기는 비공개 DisplayServices 함수로 내장 디스플레이만 읽습니다.
 - **앱 단축키·입력기 자동 전환·잠자기 방지는 별도 권한이 필요 없습니다.** 입력기 전환은 공개 API(TIS)와 앱 활성화 알림만 사용합니다.
 - 앱 단축키: 전역 단축키는 Carbon `RegisterEventHotKey` 로 등록하므로 손쉬운 사용(Accessibility)·입력 모니터링 권한 없이 동작합니다.
 - 다른 앱/시스템이 이미 쓰는 단축키(예: ⌘Space)는 등록에 실패하며, 설정 화면에 빨간 글씨로 표시됩니다.
@@ -168,8 +191,10 @@ Magnet 공식 사이트(magnet.crowdcafe.com)에는 기본 단축키 표가 없�
 
 ```
 Package.swift
-Resources/Info.plist          # LSUIElement, com.islet.app, macOS 14
-scripts/build-app.sh          # SwiftPM 빌드 → Islet.app 조립 → ad-hoc 서명
+Resources/Info.plist          # LSUIElement, com.islet.app, macOS 14, 자동화·블루투스 사용 설명
+scripts/build-app.sh          # SwiftPM 빌드 → 어댑터 빌드 → Islet.app 조립 → ad-hoc 서명
+scripts/build-mediaremote-adapter.sh  # ThirdParty/mediaremote-adapter → build/MediaRemoteAdapter
+ThirdParty/mediaremote-adapter/       # 지금 재생 중 정보 우회 (BSD-3, VENDORED.md 참고)
 Sources/
   Islet/                      # 앱 본체: 진입점, 메뉴바 아이콘, 설정 창
   IsletCore/                  # 공통: IsletFeature 프로토콜, 전역 단축키(HotKeyCenter), KeyCombo, 단축키 녹화 UI, 권한 안내, 저장·앱 선택 도우미
@@ -180,8 +205,8 @@ Sources/
   AppSwitcher/                # Alt-Tab 스위처 (구현됨)
   Uninstaller/                # 앱 삭제 (구현됨)
   KeyboardClean/              # 키보드 청소 모드 (구현됨)
-  Island/                     # 다이내믹 아일랜드 (스텁)
-Tests/IsletTests/             # 저장소·단축키·입력 소스·잠자기 방지·창 프레임 계산·스위처 항목·관련 파일 매칭·스냅 영역·복원·키보드 청소 테스트
+  Island/                     # 다이내믹 아일랜드 (구현됨)
+Tests/IsletTests/             # 저장소·단축키·입력 소스·잠자기 방지·창 프레임 계산·스위처 항목·관련 파일 매칭·스냅 영역·복원·키보드 청소·아일랜드 배치·재생 정보 해석·전원 이벤트 테스트
 ```
 
 - 각 기능은 `IsletCore` 에만 의존하는 독립 라이브러리 타깃이고, `IsletFeature` 프로토콜(`start()` / `stop()` / `makeSettingsView()`, 선택적으로 메뉴바 메뉴 항목 `makeMenuItems()` 와 아이콘 상태 `statusSymbol`)을 구현합니다.

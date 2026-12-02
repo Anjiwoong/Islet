@@ -17,6 +17,10 @@ cp "$BIN_DIR/Islet" "$APP/Contents/MacOS/Islet"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
+# 다이내믹 아일랜드의 "지금 재생 중" 정보용 MediaRemote 어댑터 (ThirdParty/mediaremote-adapter)
+"$ROOT/scripts/build-mediaremote-adapter.sh"
+cp -R "$ROOT/build/MediaRemoteAdapter" "$APP/Contents/Resources/MediaRemoteAdapter"
+
 # ad-hoc 서명 (개발용). 배포 시에는 Developer ID 인증서로 교체.
 codesign --force --sign - --timestamp=none "$APP"
 

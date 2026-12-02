@@ -1,5 +1,6 @@
 import AppKit
 import Carbon
+import IsletCore
 
 /// 입력기 전환 실행기.
 ///
@@ -34,6 +35,10 @@ final class InputSourceSwitcher {
             InputSourceCatalog.select(target)
         } else if !alreadyCurrent {
             InputSourceCatalog.select(target)
+        }
+
+        if !alreadyCurrent {
+            IsletEvents.post(IsletEvent(kind: .inputSource, symbol: "keyboard", title: info.name, detail: app.localizedName))
         }
 
         // 2) 검증 후 재시도

@@ -1,0 +1,192 @@
+import XCTest
+@testable import IsletCore
+@testable import Island
+
+final class NowPlayingParserTests: XCTestCase {
+    func testFullThenDiffUpdatesAndNullRemoval() throws {
+        var parser = MediaRemoteStreamParser()
+        let art = Data([0x89, 0x50, 0x4E, 0x47]).base64EncodedString()
+        let full = #"{"type":"data","diff":false,"payload":{"title":"크레용 (Crayon)","artist":"G-DRAGON","album":"One of a Kind","durationMicros":195920000,"elapsedTimeMicros":25023000,"timestampEpochMicros":1796177342992842,"playing":true,"playbackRate":1,"bundleIdentifier":"com.spotify.client","artworkData":"\#(art)"}}"#
+        let info = try XCTUnwrap(parser.consume(line: full))
+        XCTAssertEqual(info.title, "크레용 (Crayon)")
+        XCTAssertEqual(info.artist, "G-DRAGON")
+        XCTAssertEqual(info.duration!, 195.92, accuracy: 0.001)
+        XCTAssertEqual(info.elapsed!, 25.023, accuracy: 0.001)
+        XCTAssertEqual(info.timestamp!.timeIntervalSince1970, 1796177342.992842, accuracy: 0.001)
+        XCTAssertTrue(info.isPlaying)
+        XCTAssertEqual(info.bundleIdentifier, "com.spotify.client")
+        XCTAssertEqual(info.artworkData, Data([0x89, 0x50, 0x4E, 0x47]))
+
+        // diff: 일시정지 + 앨범 삭제(null)
+        let diff = #"{"type":"data","diff":true,"payload":{"playing":false,"album":null}}"#
+        let paused = try XCTUnwrap(parser.consume(line: diff))
+        XCTAssertFalse(paused.isPlaying)
+        XCTAssertNil(paused.album)
+        XCTAssertEqual(paused.title, "크레용 (Crayon)")
+
+        // 빈 payload = 재생 중인 항목 없음
+        XCTAssertNil(parser.consume(line: #"{"type":"data","diff":false,"payload":{}}"#))
+        // 해석할 수 없는 줄은 상태를 바꾸지 않는다
+        XCTAssertNil(parser.consume(line: "garbage"))
+    }
+
+    func testElapsedAdvancesOnlyWhilePlayingAndClampsToDuration() {
+        let t0 = Date(timeIntervalSince1970: 1000)
+        var info = NowPlayingInfo(title: "a", duration: 100, elapsed: 10, timestamp: t0, isPlaying: true)
+        XCTAssertEqual(info.elapsed(at: t0.addingTimeInterval(5))!, 15, accuracy: 0.001)
+        XCTAssertEqual(info.elapsed(at: t0.addingTimeInterval(500))!, 100, accuracy: 0.001)
+        info.isPlaying = false
+        XCTAssertEqual(info.elapsed(at: t0.addingTimeInterval(5))!, 10, accuracy: 0.001)
+        info.isPlaying = true
+        info.playbackRate = 2
+        XCTAssertEqual(info.elapsed(at: t0.addingTimeInterval(5))!, 20, accuracy: 0.001)
+    }
+
+    func testFormatTimeAndTrackKey() {
+        XCTAssertEqual(NowPlayingInfo.formatTime(65.9), "1:05")
+        XCTAssertEqual(NowPlayingInfo.formatTime(3723), "1:02:03")
+        let a = NowPlayingInfo(title: "x", artist: "y", isPlaying: true)
+        var b = a; b.isPlaying = false; b.elapsed = 30
+        XCTAssertEqual(a.trackKey, b.trackKey)
+        b.title = "z"
+        XCTAssertNotEqual(a.trackKey, b.trackKey)
+    }
+
+    func testCommandIDsMatchMediaRemote() {
+        XCTAssertEqual(NowPlayingCommand.togglePlayPause.rawValue, 2)
+        XCTAssertEqual(NowPlayingCommand.nextTrack.rawValue, 4)
+        XCTAssertEqual(NowPlayingCommand.previousTrack.rawValue, 5)
+    }
+}
+
+final class IslandGeometryTests: XCTestCase {
+    // 14인치 MacBook Pro: 1512x982, 노치 약 185x32
+    let notched = IslandGeometry(screenFrame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+                                 notch: CGSize(width: 185, height: 32), menuBarHeight: 32, placement: .belowMenuBar)
+
+    func testNotchScreenAttachesToTopAndWrapsNotch() {
+        XCTAssertTrue(notched.attachedToTop)
+        let idle = notched.frame(for: .collapsed(hasActivity: false))
+        XCTAssertEqual(idle.size, CGSize(width: 185, height: 32))
+        XCTAssertEqual(idle.maxY, 982)
+        XCTAssertEqual(idle.midX, 756, accuracy: 0.5)
+        let active = notched.frame(for: .collapsed(hasActivity: true))
+        XCTAssertEqual(active.width, 185 + 72)
+        let expanded = notched.frame(for: .expanded)
+        XCTAssertEqual(expanded.maxY, 982)
+        XCTAssertEqual(expanded.height, 150 + 32) // 노치 아래로 내용
+    }
+
+    func testExternalScreenBelowMenuBar() {
+        // 오른쪽에 놓인 노치 없는 2560x1440 외장 모니터
+        let g = IslandGeometry(screenFrame: CGRect(x: 1512, y: 0, width: 2560, height: 1440),
+                               notch: nil, menuBarHeight: 25, placement: .belowMenuBar)
+        XCTAssertFalse(g.attachedToTop)
+        let f = g.frame(for: .collapsed(hasActivity: true))
+        XCTAssertEqual(f.midX, 1512 + 1280, accuracy: 0.5)
+        XCTAssertEqual(f.maxY, 1440 - 25 - 6)
+        XCTAssertEqual(f.height, 28)
+        XCTAssertEqual(g.frame(for: .expanded).maxY, f.maxY) // 펼쳐도 위쪽 가장자리는 그대로
+        XCTAssertEqual(g.frame(for: .expanded).height, 150)
+    }
+
+    func testExternalScreenOverMenuBar() {
+        let g = IslandGeometry(screenFrame: CGRect(x: 0, y: 1080, width: 1920, height: 1080),
+                               notch: nil, menuBarHeight: 25, placement: .overMenuBar)
+        XCTAssertTrue(g.attachedToTop)
+        let f = g.frame(for: .collapsed(hasActivity: false))
+        XCTAssertEqual(f.maxY, 2160)
+        XCTAssertEqual(f.height, 23)
+        XCTAssertEqual(f.midX, 960, accuracy: 0.5)
+        // 메뉴바 자동 숨김(0)이어도 최소 높이
+        let hidden = IslandGeometry(screenFrame: g.screenFrame, notch: nil, menuBarHeight: 0, placement: .overMenuBar)
+        XCTAssertEqual(hidden.collapsedHeight, 24)
+    }
+
+    func testNotchScreenIgnoresPlacementOption() {
+        var g = notched
+        g.placement = .overMenuBar
+        XCTAssertEqual(g.frame(for: .expanded), notched.frame(for: .expanded))
+    }
+}
+
+final class PowerEventTests: XCTestCase {
+    func testChargerConnectAndDisconnect() {
+        let battery = PowerState(onACPower: false, batteryPercent: 76, isCharging: false)
+        let ac = PowerState(onACPower: true, batteryPercent: 76, isCharging: true)
+        XCTAssertEqual(PowerEventDetector.events(from: battery, to: ac).map(\.title), ["충전 연결됨"])
+        XCTAssertEqual(PowerEventDetector.events(from: ac, to: battery).map(\.title), ["전원 분리됨 — 배터리 사용 중"])
+        XCTAssertTrue(PowerEventDetector.events(from: ac, to: ac).isEmpty)
+    }
+
+    func testLowBatteryFiresOncePerThreshold() {
+        func s(_ p: Int, ac: Bool = false) -> PowerState { PowerState(onACPower: ac, batteryPercent: p, isCharging: ac) }
+        XCTAssertEqual(PowerEventDetector.events(from: s(21), to: s(20)).map(\.title), ["배터리 부족"])
+        XCTAssertTrue(PowerEventDetector.events(from: s(20), to: s(19)).isEmpty)
+        XCTAssertEqual(PowerEventDetector.events(from: s(11), to: s(10)).first?.detail, "10% 남음 (10% 이하)")
+        XCTAssertTrue(PowerEventDetector.events(from: s(21, ac: true), to: s(20, ac: true)).isEmpty) // 충전 중엔 경고 안 함
+        let desktop = PowerState(onACPower: true, batteryPercent: nil, isCharging: false)
+        XCTAssertTrue(PowerEventDetector.events(from: desktop, to: desktop).isEmpty)
+    }
+}
+
+@MainActor
+final class IslandSettingsTests: XCTestCase {
+    func testPersistence() {
+        let suite = "IsletTests.Island.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let s = IslandSettings(defaults: defaults)
+        XCTAssertTrue(s.isEnabled(screen: "A"))
+        XCTAssertEqual(s.values.placement, .belowMenuBar)
+        XCTAssertTrue(s.values.hideInFullscreen)
+        s.setEnabled(false, screen: "A")
+        s.values.placement = .overMenuBar
+        s.setShows(false, .volume)
+        let r = IslandSettings(defaults: defaults)
+        XCTAssertFalse(r.isEnabled(screen: "A"))
+        XCTAssertTrue(r.isEnabled(screen: "B"))
+        XCTAssertEqual(r.values.placement, .overMenuBar)
+        XCTAssertFalse(r.shows(.volume))
+        XCTAssertTrue(r.shows(.bluetooth))
+    }
+}
+
+final class IsletEventBusTests: XCTestCase {
+    @MainActor
+    func testPostDeliversEvent() {
+        let expected = IsletEvent(kind: .inputSource, symbol: "keyboard", title: "2-Set Korean", detail: "Safari")
+        let exp = expectation(forNotification: IsletEvents.notification, object: nil) { note in
+            IsletEvents.event(from: note) == expected
+        }
+        IsletEvents.post(expected)
+        wait(for: [exp], timeout: 1)
+    }
+}
+
+/// 빌드된 어댑터가 있으면 실제로 perl 로 실행해 본다 (scripts/build-mediaremote-adapter.sh 이후).
+final class MediaRemoteAdapterIntegrationTests: XCTestCase {
+    func testAdapterGetRunsWithSystemPerl() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let dir = root.appendingPathComponent("build/MediaRemoteAdapter")
+        let script = dir.appendingPathComponent("mediaremote-adapter.pl")
+        let framework = dir.appendingPathComponent("MediaRemoteAdapter.framework")
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: script.path), "어댑터가 빌드되지 않음")
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
+        p.arguments = [script.path, framework.path, "get", "--micros", "--no-artwork"]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        try p.run()
+        p.waitUntilExit()
+        XCTAssertEqual(p.terminationStatus, 0)
+        let text = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)!
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        // 재생 중인 항목이 없으면 "null", 있으면 title 이 있는 JSON
+        if text != "null" {
+            let dict = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+            XCTAssertNotNil(MediaRemoteStreamParser.info(from: dict))
+        }
+    }
+}

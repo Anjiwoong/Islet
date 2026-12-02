@@ -1,0 +1,282 @@
+import AppKit
+import SwiftUI
+import IsletCore
+
+/// 화면 정보 (설정 목록·배치 계산용).
+struct IslandScreen {
+    let screen: NSScreen
+    let id: String
+    let name: String
+
+    var notchSize: CGSize? {
+        guard screen.safeAreaInsets.top > 0 else { return nil }
+        let left = screen.auxiliaryTopLeftArea?.width ?? 0
+        let right = screen.auxiliaryTopRightArea?.width ?? 0
+        let width = screen.frame.width - left - right
+        return width > 0 ? CGSize(width: width, height: screen.safeAreaInsets.top) : nil
+    }
+
+    var menuBarHeight: CGFloat { max(0, screen.frame.maxY - screen.visibleFrame.maxY) }
+
+    static func all() -> [IslandScreen] {
+        NSScreen.screens.compactMap { screen in
+            guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
+            let displayID = CGDirectDisplayID(number.uint32Value)
+            let uuid = CGDisplayCreateUUIDFromDisplayID(displayID).map { CFUUIDCreateString(nil, $0.takeRetainedValue()) as String }
+            return IslandScreen(screen: screen, id: uuid ?? "display-\(displayID)", name: screen.localizedName)
+        }
+    }
+
+    func geometry(placement: IslandPlacement) -> IslandGeometry {
+        IslandGeometry(screenFrame: screen.frame, notch: notchSize,
+                       menuBarHeight: menuBarHeight > 0 ? menuBarHeight : NSStatusBar.system.thickness,
+                       placement: placement)
+    }
+
+    /// 이 화면에서 전체화면 앱이 앞에 있는지 (화면 전체 크기의 일반 레벨 창이 보이면 전체화면으로 본다).
+    func isShowingFullscreenApp(windows: [[String: Any]], primaryHeight: CGFloat, ownPID: pid_t) -> Bool {
+        let f = screen.frame
+        let cgFrame = CGRect(x: f.minX, y: primaryHeight - f.maxY, width: f.width, height: f.height)
+        return windows.contains { info in
+            guard (info[kCGWindowLayer as String] as? Int) == 0,
+                  (info[kCGWindowOwnerPID as String] as? pid_t) != ownPID,
+                  let dict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: dict) else { return false }
+            return abs(bounds.minX - cgFrame.minX) < 1 && abs(bounds.minY - cgFrame.minY) < 1
+                && abs(bounds.width - cgFrame.width) < 1 && abs(bounds.height - cgFrame.height) < 1
+        }
+    }
+}
+
+/// 화면 하나의 아일랜드 창.
+@MainActor
+final class IslandWindowController {
+    let screenID: String
+    let model: IslandViewModel
+    private let panel: NSPanel
+    private(set) var isPinned = false
+    private var hiddenForFullscreen = false
+
+    init(screen: IslandScreen, placement: IslandPlacement, nowPlaying: NowPlayingCenter) {
+        screenID = screen.id
+        model = IslandViewModel(geometry: screen.geometry(placement: placement), nowPlaying: nowPlaying)
+        panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        // 메뉴바(24)·상태 아이템 위, 메뉴(101) 아래.
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.isMovable = false
+        panel.contentView = NSHostingView(rootView: IslandView(model: model))
+        model.onTap = { [weak self] in self?.tapped() }
+        layout()
+    }
+
+    /// 창 크기는 가장 큰 상태(펼침) 기준으로 고정한다. 투명한 부분은 클릭이 아래로 통과한다.
+    func layout() {
+        let g = model.geometry
+        let expanded = g.frame(for: .expanded)
+        let notification = g.frame(for: .notification)
+        var frame = expanded.union(notification).insetBy(dx: -8, dy: -8)
+        // 화면 위에 붙는 모양은 창 위쪽도 화면 맨 위에 정확히 맞춘다 (화면 밖으로 나가면 시스템이 밀어 내림).
+        if g.attachedToTop { frame.origin.y = g.topY - frame.height + 8; frame.size.height -= 8 }
+        panel.setFrame(frame, display: true)
+    }
+
+    func update(geometry: IslandGeometry) {
+        guard geometry != model.geometry else { return }
+        model.geometry = geometry
+        layout()
+    }
+
+    func setVisible(_ visible: Bool) {
+        hiddenForFullscreen = !visible
+        if visible { panel.orderFrontRegardless() } else { panel.orderOut(nil) }
+    }
+
+    func close() { panel.orderOut(nil) }
+
+    /// 현재 모양이 차지하는 화면 영역 (마우스 판정용).
+    var shapeFrame: CGRect { model.geometry.frame(for: model.mode) }
+
+    var isExpanded: Bool { model.mode == .expanded }
+
+    func setExpanded(_ expanded: Bool) {
+        if expanded {
+            model.mode = .expanded
+        } else {
+            isPinned = false
+            restoreMode()
+        }
+    }
+
+    func show(_ event: IsletEvent) {
+        guard !isExpanded, !hiddenForFullscreen else { return }
+        model.event = event
+        model.mode = .notification
+    }
+
+    func endNotification() {
+        guard model.mode == .notification else { return }
+        restoreMode()
+    }
+
+    func refreshCollapsed() {
+        if case .collapsed = model.mode { restoreMode() }
+    }
+
+    private func restoreMode() {
+        model.mode = .collapsed(hasActivity: model.music != nil)
+    }
+
+    private func tapped() {
+        if isExpanded {
+            isPinned = false
+            restoreMode()
+        } else {
+            isPinned = true
+            model.mode = .expanded
+        }
+    }
+}
+
+/// 모든 화면의 아일랜드를 관리: 화면 구성 변경, 마우스 올림, 전체화면 숨김, 이벤트 표시.
+@MainActor
+final class IslandManager {
+    let settings: IslandSettings
+    let nowPlaying: NowPlayingCenter
+    private var controllers: [String: IslandWindowController] = [:]
+    private var monitors: [Any] = []
+    private var observers: [NSObjectProtocol] = []
+    private var fullscreenTimer: Timer?
+    private var notificationWork: DispatchWorkItem?
+    private var hoverWork: [String: DispatchWorkItem] = [:]
+    private var currentEvent: IsletEvent?
+
+    init(settings: IslandSettings, nowPlaying: NowPlayingCenter) {
+        self.settings = settings
+        self.nowPlaying = nowPlaying
+    }
+
+    func start() {
+        rebuild()
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.rebuild() }
+        })
+        let ws = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
+            observers.append(ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateFullscreen() }
+            })
+        }
+        fullscreenTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateFullscreen() }
+        }
+        let handler: (NSEvent) -> Void = { [weak self] event in
+            MainActor.assumeIsolated { self?.mouseEvent(event) }
+        }
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown], handler: handler) { monitors.append(m) }
+        if let m = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown], handler: { handler($0); return $0 }) { monitors.append(m) }
+    }
+
+    func stop() {
+        monitors.forEach(NSEvent.removeMonitor); monitors.removeAll()
+        observers.forEach { NotificationCenter.default.removeObserver($0); NSWorkspace.shared.notificationCenter.removeObserver($0) }
+        observers.removeAll()
+        fullscreenTimer?.invalidate(); fullscreenTimer = nil
+        controllers.values.forEach { $0.close() }
+        controllers.removeAll()
+    }
+
+    /// 설정·화면 구성이 바뀌면 창을 다시 맞춘다.
+    func rebuild() {
+        let screens = IslandScreen.all().filter { settings.isEnabled(screen: $0.id) }
+        let ids = Set(screens.map(\.id))
+        for (id, controller) in controllers where !ids.contains(id) {
+            controller.close()
+            controllers[id] = nil
+        }
+        for screen in screens {
+            let geometry = screen.geometry(placement: settings.values.placement)
+            if let controller = controllers[screen.id] {
+                controller.update(geometry: geometry)
+            } else {
+                controllers[screen.id] = IslandWindowController(screen: screen, placement: settings.values.placement, nowPlaying: nowPlaying)
+            }
+            controllers[screen.id]?.model.showMusic = settings.values.showMusic
+            controllers[screen.id]?.refreshCollapsed()
+        }
+        updateFullscreen()
+    }
+
+    /// 곡 정보가 바뀌면 접힌 모양(활동 표시 유무)을 갱신.
+    func nowPlayingChanged() {
+        controllers.values.forEach { $0.refreshCollapsed() }
+    }
+
+    func show(_ event: IsletEvent) {
+        guard settings.shows(event.kind) else { return }
+        if event.kind == .music && !settings.values.showMusic { return }
+        currentEvent = event
+        controllers.values.forEach { $0.show(event) }
+        notificationWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.controllers.values.forEach { $0.endNotification() }
+            self?.currentEvent = nil
+        }
+        notificationWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2, execute: work)
+    }
+
+    private func updateFullscreen() {
+        let windows = settings.values.hideInFullscreen
+            ? (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [])
+            : []
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        for screen in IslandScreen.all() {
+            guard let controller = controllers[screen.id] else { continue }
+            let hide = settings.values.hideInFullscreen
+                && screen.isShowingFullscreenApp(windows: windows, primaryHeight: primaryHeight, ownPID: ownPID)
+            controller.setVisible(!hide)
+        }
+    }
+
+    private func mouseEvent(_ event: NSEvent) {
+        let point = NSEvent.mouseLocation
+        for controller in controllers.values {
+            let inside = controller.shapeFrame.insetBy(dx: -4, dy: -4).contains(point)
+            switch event.type {
+            case .leftMouseDown:
+                // 바깥을 클릭하면 고정 펼침을 닫는다.
+                if !inside && controller.isExpanded { controller.setExpanded(false) }
+            case .mouseMoved:
+                guard settings.values.expandOnHover else { continue }
+                let id = controller.screenID
+                if inside && !controller.isExpanded {
+                    scheduleHover(id) { controller.setExpanded(true) }
+                } else if !inside && controller.isExpanded && !controller.isPinned {
+                    scheduleHover(id) { controller.setExpanded(false) }
+                } else {
+                    hoverWork.removeValue(forKey: id)?.cancel()
+                }
+            default:
+                break
+            }
+        }
+    }
+
+    private func scheduleHover(_ id: String, _ action: @escaping () -> Void) {
+        guard hoverWork[id] == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            self?.hoverWork[id] = nil
+            action()
+        }
+        hoverWork[id] = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: work)
+    }
+}

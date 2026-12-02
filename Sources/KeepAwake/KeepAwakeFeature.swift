@@ -14,7 +14,15 @@ public final class KeepAwakeFeature: NSObject, IsletFeature {
     public init(controller: KeepAwakeController? = nil) {
         self.controller = controller ?? KeepAwakeController()
         super.init()
-        self.controller.onChange = { IsletFeatureStatus.post() }
+        self.controller.onChange = { [weak self] in
+            IsletFeatureStatus.post()
+            guard let self else { return }
+            let c = self.controller
+            IsletEvents.post(IsletEvent(kind: .keepAwake,
+                                        symbol: c.isActive ? "cup.and.saucer.fill" : "cup.and.saucer",
+                                        title: c.isActive ? "잠자기 방지 켜짐" : "잠자기 방지 꺼짐",
+                                        detail: c.isActive ? c.statusText : nil))
+        }
     }
 
     public func stop() {

@@ -28,6 +28,10 @@
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>다이내믹 아일랜드에 Apple Music·Spotify 의 재생 정보를 표시하고 재생을 제어하기 위해 필요합니다 (시스템 Now Playing 을 읽을 수 없을 때만 사용).</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>AirPods 등 블루투스 기기가 연결·해제될 때 다이내믹 아일랜드에 표시하기 위해 필요합니다.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>
