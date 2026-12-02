@@ -119,9 +119,10 @@
 
 ## 설치
 
-1. **[Islet.zip 내려받기](https://github.com/Anjiwoong/Islet/releases/latest/download/Islet.zip)** 후 압축을 풉니다.
-2. **Islet.app** 을 **응용 프로그램** 폴더로 옮깁니다.
-3. 처음 한 번은 Islet.app 을 **오른쪽 클릭 → 열기** 로 엽니다. 안내에 따라 필요한 권한을 켜면 준비 끝입니다.
+1. **[Islet.zip 내려받기](https://github.com/Anjiwoong/Islet/releases/latest/download/Islet.zip)** — 이 저장소의 릴리스에서만 받으세요.
+2. 터미널에서 `shasum -a 256 ~/Downloads/Islet.zip` 을 실행해 [릴리스 노트](https://github.com/Anjiwoong/Islet/releases/latest)의 SHA-256 과 같은지 확인합니다.
+3. 압축을 풀고 **Islet.app** 을 **응용 프로그램** 폴더로 옮깁니다.
+4. 공증 전이라 처음 한 번은 Gatekeeper 확인이 필요합니다: 한 번 열어 본 뒤 **시스템 설정 › 개인정보 보호 및 보안** 의 **그래도 열기**. 안내에 따라 필요한 권한을 켜면 준비 끝입니다.
 
 소스에서 직접 빌드하는 방법과 문제 해결은 **[INSTALL.md](INSTALL.md)** 에 있습니다. AI 코딩 에이전트에게 "INSTALL.md 대로 설치해 줘" 라고 맡겨도 됩니다.
 

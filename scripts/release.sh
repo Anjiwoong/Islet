@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Islet 새 버전을 릴리스한다: 버전 올리기 → 빌드 → zip → EdDSA 서명 → appcast.xml 갱신 → 커밋·태그 → GitHub 릴리스.
+# Islet 새 버전을 릴리스한다: 버전 올리기 → 빌드(릴리스 인증서) → zip → EdDSA 서명 → appcast.xml 갱신·서명
+# → SHA-256 계산 → 커밋·태그 → GitHub 릴리스(노트에 체크섬·인증서 지문).
 # 자세한 설명: docs/RELEASING.md
 #
 # 사용법: scripts/release.sh <버전> [--notes 파일.md] [--build 번호] [--dry-run]
@@ -93,8 +94,31 @@ python3 "$ROOT/scripts/appcast.py" --appcast "$APPCAST" --version "$VERSION" --b
 "$SPARKLE_BIN/sign_update" --account "$ACCOUNT" "$APPCAST" >/dev/null
 "$SPARKLE_BIN/sign_update" --account "$ACCOUNT" --verify "$APPCAST" >/dev/null || { echo "appcast 서명 확인 실패" >&2; exit 1; }
 
+# 5-1) 받은 사람이 진짜 파일인지 확인할 값: zip SHA-256 과 앱 서명 인증서 지문 (릴리스 노트·Islet.zip.sha256 에 게시)
+ZIP_SHA256="$(shasum -a 256 "$ZIP" | awk '{print $1}')"
+printf '%s  Islet.zip\n' "$ZIP_SHA256" > "$DIST/Islet.zip.sha256"
+CERT_DIR="$(mktemp -d)"
+codesign -d --extract-certificates="$CERT_DIR/cert" "$ROOT/build.noindex/Islet.app" 2>/dev/null
+CERT_SHA256="$(openssl x509 -inform DER -in "$CERT_DIR/cert0" -noout -fingerprint -sha256 2>/dev/null | sed 's/.*=//; s/://g' | tr 'A-F' 'a-f')"
+SIGNER="$(codesign -dvv "$ROOT/build.noindex/Islet.app" 2>&1 | sed -n 's/^Authority=//p' | head -1)"
+rm -rf "$CERT_DIR"
+RELEASE_NOTES="$DIST/release-notes.md"
+{
+  if [ -n "$NOTES" ]; then cat "$NOTES"; echo; fi
+  echo "## 받은 파일 확인"
+  echo
+  echo "설치 전에 내려받은 파일이 이 릴리스의 것인지 확인하세요 ([INSTALL.md](https://github.com/$REPO/blob/main/INSTALL.md#2-설치--방법-b-릴리스-zip) 참고)."
+  echo
+  echo '```'
+  echo "Islet.zip SHA-256: $ZIP_SHA256"
+  echo "서명 인증서: $SIGNER"
+  echo "인증서 SHA-256: $CERT_SHA256"
+  echo '```'
+} > "$RELEASE_NOTES"
+echo "zip SHA-256: $ZIP_SHA256 · 인증서 SHA-256: $CERT_SHA256"
+
 if [ "$DRY_RUN" = 1 ]; then
-  echo "dry-run 끝: $ZIP, $APPCAST (커밋·릴리스 안 함, Info.plist 버전은 원래대로)"
+  echo "dry-run 끝: $ZIP, $APPCAST, $RELEASE_NOTES (커밋·릴리스 안 함, Info.plist 버전은 원래대로)"
   exit 0
 fi
 
@@ -104,7 +128,7 @@ git commit -m "릴리스 $TAG"
 git tag "$TAG"
 git push origin main "$TAG"
 
-# 7) GitHub 릴리스 (zip + appcast.xml). 앱은 releases/latest/download/appcast.xml 을 본다.
-if [ -n "$NOTES" ]; then NOTE_ARGS=(--notes-file "$NOTES"); else NOTE_ARGS=(--generate-notes); fi
-gh release create "$TAG" "$ZIP" "$APPCAST" --repo "$REPO" --title "Islet $VERSION" "${NOTE_ARGS[@]}"
+# 7) GitHub 릴리스 (zip + 체크섬 + appcast.xml). 앱은 releases/latest/download/appcast.xml 을 본다.
+#    노트 끝에는 늘 '받은 파일 확인'(SHA-256·인증서 지문)이 붙는다.
+gh release create "$TAG" "$ZIP" "$DIST/Islet.zip.sha256" "$APPCAST" --repo "$REPO" --title "Islet $VERSION" --notes-file "$RELEASE_NOTES"
 echo "릴리스 완료: https://github.com/$REPO/releases/tag/$TAG"
