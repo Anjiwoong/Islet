@@ -32,6 +32,21 @@ cp "$BIN_DIR/Islet" "$APP/Contents/MacOS/Islet"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
+# 앱 아이콘 (시안 1-A). AppIcon.icns: 크기별 PNG(16·32px 단순화) — macOS 26 이전·Xcode 없을 때.
+# AppIcon.icon(Icon Composer 형식)을 actool 로 컴파일하면 macOS 26 에서 시스템 모서리·유리 효과와 다크 모드 변형이 적용된다.
+cp "$ROOT/Resources/Icon/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+if xcrun --find actool >/dev/null 2>&1; then
+  ICON_TMP="$(mktemp -d)"
+  if xcrun actool "$ROOT/Resources/Icon/AppIcon.icon" --compile "$ICON_TMP" --platform macosx \
+       --minimum-deployment-target 14.0 --app-icon AppIcon --output-partial-info-plist "$ICON_TMP/partial.plist" >/dev/null 2>&1 \
+     && [ -f "$ICON_TMP/Assets.car" ]; then
+    cp "$ICON_TMP/Assets.car" "$APP/Contents/Resources/Assets.car"
+  else
+    echo "경고: actool 로 AppIcon.icon 을 컴파일하지 못해 .icns 만 씁니다." >&2
+  fi
+  rm -rf "$ICON_TMP"
+fi
+
 # 다이내믹 아일랜드의 "지금 재생 중" 정보용 MediaRemote 어댑터 (ThirdParty/mediaremote-adapter)
 "$ROOT/scripts/build-mediaremote-adapter.sh"
 cp -R "$ROOT/build.noindex/MediaRemoteAdapter" "$APP/Contents/Resources/MediaRemoteAdapter"
