@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let island = IslandFeature()
     let clipboard = ClipboardFeature()
     lazy var screenshots = ScreenshotsFeature(island: island)
+    let menuBarOrganizer = MenuBarOrganizerFeature()
     lazy var apps = AppsFeature(launcher: launcher.store, inputSource: inputSource.store)
     lazy var notchLayout = LayoutFeature(kind: .notch) { [unowned self] in self.island.layoutPreview() }
     lazy var menuBarLayout = LayoutFeature(kind: .menuBar) { [unowned self] in AnyView(self.makePanel()) }
@@ -43,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         screenshots,
         notchLayout,
         menuBarLayout,
+        menuBarOrganizer,
     ]
 
     private var menuBar: MenuBarController!
@@ -66,6 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         updater.start()
         menuBar = MenuBarController(panel: makePanel(), shortMenu: { [weak self] in self?.makeShortMenu() ?? NSMenu() })
+        menuBar.onPanelWillOpen = { [weak self] in self?.menuBarOrganizer.organizer.panelWillOpen() }
         tools.onWillNavigate = { [weak self] in self?.menuBar.closePanel() }
         updateStatusIcon()
         NotificationCenter.default.addObserver(forName: IsletFeatureStatus.didChange, object: nil, queue: .main) { [weak self] _ in
@@ -181,7 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let router = SettingsRouter()
         tools.clipboardCount = 24
         tools.shelfCount = 3
-        for page in ["general", "apps", "window", "keepAwake", "clipboard", "island", "notchLayout", "menuBarLayout"] {
+        for page in ["general", "apps", "window", "keepAwake", "clipboard", "island", "notchLayout", "menuBarLayout", "menuBarOrganizer", "screenshots"] {
             router.selection = page
             if page == "apps" { apps.model.select(path: "/System/Applications/Calculator.app") }
             Snapshot.render(SettingsRootView(features: features, router: router), size: CGSize(width: 880, height: 600),

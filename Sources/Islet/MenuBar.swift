@@ -59,6 +59,8 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     private let popover = NSPopover()
     private let shortMenu: () -> NSMenu
     private var observingPermissions = false
+    /// 패널을 열기 직전 (메뉴바 정리: 숨긴 아이콘 함께 펼치기).
+    var onPanelWillOpen: () -> Void = {}
 
     init(panel: some View, shortMenu: @escaping () -> NSMenu) {
         self.shortMenu = shortMenu
@@ -107,6 +109,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     }
 
     func popoverWillShow(_ notification: Notification) {
+        onPanelWillOpen()
         guard !observingPermissions else { return }
         observingPermissions = true
         PermissionMonitor.shared.beginObserving()

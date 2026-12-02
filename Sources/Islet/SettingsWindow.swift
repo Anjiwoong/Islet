@@ -64,7 +64,7 @@ enum SettingsLayout {
         ["general"],
         ["apps", "inputSource", "window", "appSwitcher"],
         ["uninstaller", "keepAwake", "keyboardClean", "clipboard"],
-        ["island", "notchLayout", "menuBarLayout"],
+        ["island", "notchLayout", "menuBarLayout", "menuBarOrganizer"],
         ["screenshots"],
     ]
 
@@ -84,6 +84,7 @@ enum SettingsLayout {
         case "notchLayout": Color(white: 0.3)
         case "menuBarLayout": .mint
         case "screenshots": .pink
+        case "menuBarOrganizer": .cyan
         default: .gray
         }
     }
