@@ -2,10 +2,6 @@ import AppKit
 import ApplicationServices
 import IsletCore
 
-/// AX 요소 → CGWindowID. 비공개지만 Rectangle·AltTab·Hammerspoon 등이 오래 써 온 안정적인 함수.
-@_silgen_name("_AXUIElementGetWindow")
-private func _AXUIElementGetWindow(_ element: AXUIElement, _ windowID: UnsafeMutablePointer<CGWindowID>) -> AXError
-
 /// 스위처 항목 하나 (화면 표시 + 전환용 정보).
 struct SwitcherItem: Identifiable {
     let id: String
@@ -84,8 +80,7 @@ enum WindowEnumerator {
         guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
               let windows = value as? [AXUIElement] else { return [] }
         return windows.compactMap { window in
-            var wid: CGWindowID = 0
-            guard _AXUIElementGetWindow(window, &wid) == .success, wid != 0 else { return nil }
+            guard let wid = AXWindow.windowID(of: window) else { return nil }
             let subrole = attribute(window, kAXSubroleAttribute) as? String
             let record = AXWindowRecord(
                 title: attribute(window, kAXTitleAttribute) as? String ?? "",

@@ -5,26 +5,20 @@ import CoreGraphics
 /// 모든 좌표는 Accessibility API 와 같은 "전역 좌상단 원점, y 아래로 증가" 좌표계다.
 /// NSScreen(좌하단 원점)에서 변환할 때는 `axRect(fromCocoa:primaryScreenHeight:)` 를 쓴다.
 public enum WindowLayout {
-    /// 같은 화면 안에서의 목표 프레임. `nextDisplay` 는 `moveToScreen` 을 쓴다.
+    /// 같은 화면 안에서의 목표 프레임. center 는 크기 유지, 비율 영역이 없는 동작(restore·디스플레이)은 현재 프레임.
     public static func frame(for action: WindowAction, window: CGRect, screen visible: CGRect) -> CGRect {
-        let halfW = (visible.width / 2).rounded(.down)
-        let halfH = (visible.height / 2).rounded(.down)
-        switch action {
-        case .leftHalf:
-            return CGRect(x: visible.minX, y: visible.minY, width: halfW, height: visible.height)
-        case .rightHalf:
-            return CGRect(x: visible.maxX - halfW, y: visible.minY, width: halfW, height: visible.height)
-        case .topHalf:
-            return CGRect(x: visible.minX, y: visible.minY, width: visible.width, height: halfH)
-        case .bottomHalf:
-            return CGRect(x: visible.minX, y: visible.maxY - halfH, width: visible.width, height: halfH)
-        case .maximize:
-            return visible
-        case .center:
-            return centered(window.size, in: visible)
-        case .nextDisplay:
-            return window
-        }
+        if action == .center { return centered(window.size, in: visible) }
+        guard let unit = action.unitRect else { return window }
+        return frame(unit: unit, in: visible)
+    }
+
+    /// 비율 영역 → 실제 프레임. 경계를 각각 반올림해 이웃한 영역끼리 틈·겹침이 없게 한다.
+    public static func frame(unit: CGRect, in visible: CGRect) -> CGRect {
+        func x(_ f: CGFloat) -> CGFloat { (visible.minX + f * visible.width).rounded() }
+        func y(_ f: CGFloat) -> CGFloat { (visible.minY + f * visible.height).rounded() }
+        let x0 = x(unit.minX), x1 = unit.maxX >= 1 ? visible.maxX : x(unit.maxX)
+        let y0 = y(unit.minY), y1 = unit.maxY >= 1 ? visible.maxY : y(unit.maxY)
+        return CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
     }
 
     /// 크기를 유지한 채(화면보다 크면 줄여서) 가운데로.
@@ -70,6 +64,15 @@ public enum WindowLayout {
         }
         guard let pos = order.firstIndex(of: index) else { return index }
         return order[(pos + 1) % order.count]
+    }
+
+    /// 이전 화면 인덱스 (nextScreenIndex 의 반대 방향).
+    public static func previousScreenIndex(before index: Int, screens: [CGRect]) -> Int {
+        let order = screens.indices.sorted {
+            (screens[$0].minX, screens[$0].minY) < (screens[$1].minX, screens[$1].minY)
+        }
+        guard let pos = order.firstIndex(of: index) else { return index }
+        return order[(pos - 1 + order.count) % order.count]
     }
 
     /// NSScreen 좌표(좌하단 원점) → AX 좌표(좌상단 원점). 기준은 주 화면(NSScreen.screens[0]) 높이.

@@ -12,13 +12,26 @@ public final class WindowShortcutStore: ObservableObject {
     @Published public private(set) var combos: [WindowAction: KeyCombo?]
     @Published public var registrationErrors: [WindowAction: String] = [:]
     public var onChange: (() -> Void)?
+    /// 창을 화면 가장자리·모서리로 끌면 스냅.
+    @Published public var snapEnabled: Bool {
+        didSet {
+            defaults.set(snapEnabled, forKey: snapKey)
+            onSnapChange?()
+        }
+    }
+    public var onSnapChange: (() -> Void)?
 
     private let storage: CodableDefaults<[Entry]>
+    private let defaults: UserDefaults
+    private let snapKey: String
 
-    public init(defaults: UserDefaults = .standard, key: String = "window.shortcuts") {
+    public init(defaults: UserDefaults = .standard, key: String = "window.shortcuts", snapKey: String = "window.snapEnabled") {
         storage = CodableDefaults(key: key, defaults: defaults)
-        var combos = Dictionary(uniqueKeysWithValues: WindowAction.allCases.map { ($0, Optional($0.defaultCombo)) })
-        for entry in storage.load() ?? [] { combos[entry.action] = entry.combo }
+        self.defaults = defaults
+        self.snapKey = snapKey
+        snapEnabled = defaults.object(forKey: snapKey) as? Bool ?? true
+        var combos = Dictionary(uniqueKeysWithValues: WindowAction.allCases.map { ($0, $0.defaultCombo) })
+        for entry in storage.load() ?? [] { combos[entry.action] = .some(entry.combo) }
         self.combos = combos
     }
 

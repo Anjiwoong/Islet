@@ -82,3 +82,43 @@ public struct KeyCombo: Codable, Hashable, Sendable {
         return "Key\(keyCode)"
     }
 }
+
+// MARK: - 메뉴 표시용
+
+public extension KeyCombo {
+    /// NSMenuItem 의 keyEquivalent / modifierMask 로 쓸 값 (메뉴 오른쪽에 단축키를 표시하기 위함).
+    var menuKeyEquivalent: (key: String, modifiers: NSEvent.ModifierFlags)? {
+        let code = Int(keyCode)
+        let key: String
+        if let name = Self.ansiKeyNames[code] {
+            key = name.lowercased()
+        } else {
+            let special: [Int: Int] = [
+                kVK_LeftArrow: NSLeftArrowFunctionKey, kVK_RightArrow: NSRightArrowFunctionKey,
+                kVK_UpArrow: NSUpArrowFunctionKey, kVK_DownArrow: NSDownArrowFunctionKey,
+                kVK_Home: NSHomeFunctionKey, kVK_End: NSEndFunctionKey,
+                kVK_PageUp: NSPageUpFunctionKey, kVK_PageDown: NSPageDownFunctionKey,
+                kVK_ForwardDelete: NSDeleteFunctionKey,
+                kVK_F1: NSF1FunctionKey, kVK_F2: NSF2FunctionKey, kVK_F3: NSF3FunctionKey, kVK_F4: NSF4FunctionKey,
+                kVK_F5: NSF5FunctionKey, kVK_F6: NSF6FunctionKey, kVK_F7: NSF7FunctionKey, kVK_F8: NSF8FunctionKey,
+                kVK_F9: NSF9FunctionKey, kVK_F10: NSF10FunctionKey, kVK_F11: NSF11FunctionKey, kVK_F12: NSF12FunctionKey,
+            ]
+            switch code {
+            case kVK_Return: key = "\r"
+            case kVK_Tab: key = "\t"
+            case kVK_Space: key = " "
+            case kVK_Delete: key = "\u{8}"
+            case kVK_Escape: key = "\u{1b}"
+            default:
+                guard let fn = special[code], let scalar = UnicodeScalar(fn) else { return nil }
+                key = String(Character(scalar))
+            }
+        }
+        var flags: NSEvent.ModifierFlags = []
+        if carbonModifiers & UInt32(cmdKey) != 0 { flags.insert(.command) }
+        if carbonModifiers & UInt32(optionKey) != 0 { flags.insert(.option) }
+        if carbonModifiers & UInt32(controlKey) != 0 { flags.insert(.control) }
+        if carbonModifiers & UInt32(shiftKey) != 0 { flags.insert(.shift) }
+        return (key, flags)
+    }
+}
