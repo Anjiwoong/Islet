@@ -195,6 +195,8 @@ struct MenuBarPanel: View {
             mediumTile(tile, subtitle: "단축키·입력기") { tools.openSettings(page: "apps") }
         case .settings:
             mediumTile(tile, subtitle: "Islet 설정") { tools.openSettings() }
+        case .colorPicker:
+            mediumTile(tile, subtitle: "눌러서 색 고르기") { tools.onPickColor() }
         case .appVolume:
             mediumTile(tile, subtitle: showAppVolume ? "눌러서 닫기" : "눌러서 보기", active: showAppVolume) {
                 withAnimation(.easeInOut(duration: 0.18)) { showAppVolume.toggle() }

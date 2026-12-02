@@ -197,6 +197,7 @@ struct IslandToolsTab: View {
         case .appSettings: smallTile("앱별 설정", symbol: "square.grid.2x2", tint: .blue) { tools.openSettings(page: "apps") }
         case .settings: smallTile("설정", symbol: "gearshape.fill", tint: .gray) { tools.openSettings() }
         case .appVolume: smallTile("앱별 볼륨", symbol: tile.symbol, tint: tile.tint) { tools.onShowAppVolume() }
+        case .colorPicker: smallTile("색상 추출", detail: "⌃⌥⌘C", symbol: tile.symbol, tint: tile.tint) { tools.onPickColor() }
         case .systemStatus: smallTile("시스템 상태", detail: "CPU·메모리·네트워크", symbol: tile.symbol, tint: tile.tint) { tools.onShowSystemStatus() }
         }
     }

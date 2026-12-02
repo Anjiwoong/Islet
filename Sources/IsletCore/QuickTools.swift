@@ -61,6 +61,8 @@ public final class QuickTools: ObservableObject {
     public var makeAppVolumeView: ((Bool) -> AnyView)?
     /// 아일랜드를 음악 화면의 앱별 볼륨으로.
     public var onShowAppVolume: () -> Void = {}
+    /// 색상 추출 시작 (돋보기 커서).
+    public var onPickColor: () -> Void = {}
     /// 기능 화면을 열 때 패널을 닫는 등 앱이 끼워 넣을 일.
     public var onWillNavigate: () -> Void = {}
 

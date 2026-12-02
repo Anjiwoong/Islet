@@ -14,6 +14,7 @@ import KeyboardClean
 import Clipboard
 import AppVolume
 import Snippets
+import ColorPicker
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -28,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let menuBarOrganizer = MenuBarOrganizerFeature()
     let appVolume = AppVolumeFeature()
     let snippets = SnippetsFeature()
+    let colorPicker = ColorPickerFeature()
     lazy var apps = AppsFeature(launcher: launcher.store, inputSource: inputSource.store)
     lazy var notchLayout = LayoutFeature(kind: .notch) { [unowned self] in self.island.layoutPreview() }
     lazy var menuBarLayout = LayoutFeature(kind: .menuBar) { [unowned self] in AnyView(self.makePanel()) }
@@ -45,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         keyboardClean,
         clipboard,
         snippets,
+        colorPicker,
         appVolume,
         island,
         screenshots,
@@ -190,7 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let router = SettingsRouter()
         tools.clipboardCount = 24
         tools.shelfCount = 3
-        for page in ["general", "apps", "window", "keepAwake", "clipboard", "island", "notchLayout", "menuBarLayout", "menuBarOrganizer", "screenshots"] {
+        for page in ["general", "apps", "window", "keepAwake", "clipboard", "island", "notchLayout", "menuBarLayout", "menuBarOrganizer", "screenshots", "snippets", "colorPicker", "appVolume"] {
             router.selection = page
             if page == "apps" { apps.model.select(path: "/System/Applications/Calculator.app") }
             Snapshot.render(SettingsRootView(features: features, router: router), size: CGSize(width: 880, height: 600),
