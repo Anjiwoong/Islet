@@ -9,7 +9,7 @@ final class QuickLayoutTests: XCTestCase {
         let store = QuickLayoutStore(defaults: freshDefaults())
         XCTAssertEqual(store.values.notchTiles.enabledIDs, [.keepAwake, .clipboard, .keyboardClean])
         XCTAssertEqual(store.values.panelTiles.enabledIDs, [.keepAwake, .clipboard, .shelf, .keyboardClean])
-        XCTAssertEqual(store.values.islandTabs.enabledIDs, [.music, .tools, .shelf, .screenshots])
+        XCTAssertEqual(store.values.islandTabs.enabledIDs, [.music, .tools, .shelf, .screenshots, .alerts])
         // 입력기·앱 삭제는 기본에서 빠지지만 목록에는 있어 켤 수 있다.
         XCTAssertFalse(store.values.notchTiles.isEnabled(.inputSource))
         XCTAssertTrue(store.values.panelTiles.entries.map(\.id).contains(.uninstaller))
@@ -25,7 +25,7 @@ final class QuickLayoutTests: XCTestCase {
         store.values.islandTabs.move(.shelf, to: .music)
         let reloaded = QuickLayoutStore(defaults: defaults) // 재시작
         XCTAssertEqual(reloaded.values.panelTiles.enabledIDs.first, .inputSource)
-        XCTAssertEqual(reloaded.values.islandTabs.enabledIDs, [.shelf, .music, .tools, .screenshots])
+        XCTAssertEqual(reloaded.values.islandTabs.enabledIDs, [.shelf, .music, .tools, .screenshots, .alerts])
         reloaded.resetPanel()
         reloaded.resetNotch()
         XCTAssertEqual(reloaded.values, QuickLayoutStore.Values.defaults)
@@ -36,6 +36,7 @@ final class QuickLayoutTests: XCTestCase {
         store.setTab(.music, enabled: false)
         store.setTab(.shelf, enabled: false)
         store.setTab(.screenshots, enabled: false)
+        store.setTab(.alerts, enabled: false)
         store.setTab(.tools, enabled: false) // 늘 보이는 탭의 마지막 하나는 끌 수 없다
         XCTAssertEqual(store.values.islandTabs.enabledIDs, [.tools])
         // 있을 때만 보이는 탭(스크린샷)은 켜 있어도 '하나 이상'으로 치지 않는다.

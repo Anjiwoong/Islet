@@ -137,7 +137,10 @@ final class IslandWindowController {
         let g = model.geometry
         let expanded = g.frame(for: .expanded)
         let notification = g.frame(for: .notification(left: IslandGeometry.leftWingRange.upperBound, right: IslandGeometry.rightWingRange.upperBound))
-        var frame = expanded.union(notification).insetBy(dx: -8, dy: -8)
+        // 펼친 패널 둘레의 화면 버튼과 그 이름표가 들어갈 자리까지 (아래·양옆).
+        let ring = IslandGeometry.ringBand + 26
+        let expandedWithRing = CGRect(x: expanded.minX - ring, y: expanded.minY - ring, width: expanded.width + ring * 2, height: expanded.height + ring)
+        var frame = expandedWithRing.union(notification).insetBy(dx: -8, dy: -8)
         // 내용은 창 가운데를 기준으로 그리므로(비대칭 날개는 offset), 창을 화면 가운데 기준 좌우 대칭으로 넓힌다.
         let half = max(g.screenFrame.midX - frame.minX, frame.maxX - g.screenFrame.midX)
         frame.origin.x = (g.screenFrame.midX - half).rounded(.down)
@@ -170,8 +173,8 @@ final class IslandWindowController {
 
     func close() { panel.orderOut(nil) }
 
-    /// 현재 모양이 차지하는 화면 영역 (마우스 판정용).
-    var shapeFrame: CGRect { model.geometry.frame(for: model.mode) }
+    /// 현재 모양이 차지하는 화면 영역 (마우스 판정용, 펼친 상태는 둘레 버튼까지).
+    var shapeFrame: CGRect { model.geometry.interactiveFrame(for: model.mode, placement: model.buttonPlacement) }
 
     var isExpanded: Bool { model.mode == .expanded }
 

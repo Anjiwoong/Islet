@@ -18,7 +18,7 @@ final class IslandViewModel: ObservableObject {
     @Published var isDropTargeted = false
     /// 스크린샷 미리보기 사용 (설정).
     @Published var screenshotsEnabled = true
-    /// 설정 미리보기: 탭 전환만 되고 타일·버튼은 동작하지 않는다.
+    /// 설정 미리보기: 탭 전환만 되고 타일·버튼은 동작하지 않는다. 담긴 것이 없어도 켠 화면 버튼을 모두 보여 준다.
     var isPreview = false
     let nowPlaying: NowPlayingCenter
     let shelf: ShelfStore
@@ -45,20 +45,22 @@ final class IslandViewModel: ObservableObject {
     /// 접힌 상태에서 노치 양옆을 넓힐 일이 있는지 (재생 중·보관 중·안 읽은 알림).
     var hasCollapsedActivity: Bool { music?.isPlaying == true || shelfCount > 0 || unreadCount > 0 }
 
-    /// 펼친 아일랜드 탭: 노치 구성에서 켠 탭을 그 순서대로 (보관함은 기능을 켰을 때만), 받은 알림이 있으면 '알림'을 끝에.
+    /// 펼친 아일랜드 화면(둘레 버튼): 노치 구성에서 켠 것을 그 순서대로.
+    /// 보관함은 기능을 켰을 때만, 스크린샷·알림은 담긴 것이 있을 때만.
     var tabs: [IslandTab] {
-        var result: [IslandTab] = layout.values.islandTabs.enabledIDs.compactMap { kind in
+        let result: [IslandTab] = layout.values.islandTabs.enabledIDs.compactMap { kind in
             switch kind {
             case .music: .music
             case .tools: .tools
             case .shelf: shelfEnabled ? .shelf : nil
-            case .screenshots: screenshotsEnabled && !screenshots.shots.isEmpty ? .screenshots : nil
+            case .screenshots: screenshotsEnabled && (isPreview || !screenshots.shots.isEmpty) ? .screenshots : nil
+            case .alerts: isPreview || !inbox.items.isEmpty ? .alerts : nil
             }
         }
-        if result.isEmpty { result = [.tools] }
-        if !inbox.items.isEmpty { result.append(.alerts) }
-        return result
+        return result.isEmpty ? [.tools] : result
     }
+
+    var buttonPlacement: IslandButtonPlacement { layout.values.buttonPlacement }
 
     /// 지금 보여 줄 탭 (선택한 탭이 꺼졌으면 첫 탭).
     var visibleTab: IslandTab {
@@ -75,28 +77,13 @@ final class IslandViewModel: ObservableObject {
     }
 }
 
-/// 펼친 아일랜드의 탭.
+/// 펼친 아일랜드의 화면 (노치 구성의 IslandTabKind 와 1:1).
 public enum IslandTab: String, CaseIterable, Sendable {
     case music, tools, shelf, screenshots, alerts
 
-    var title: String {
-        switch self {
-        case .music: "음악"
-        case .tools: "도구"
-        case .shelf: "보관함"
-        case .screenshots: "스크린샷"
-        case .alerts: "알림"
-        }
-    }
-    var symbol: String {
-        switch self {
-        case .music: "music.note"
-        case .tools: "square.grid.2x2"
-        case .shelf: "tray.full"
-        case .screenshots: "camera.viewfinder"
-        case .alerts: "bell"
-        }
-    }
+    var kind: IslandTabKind { IslandTabKind(rawValue: rawValue) ?? .tools }
+    var title: String { kind.title }
+    var symbol: String { kind.symbol }
 
     /// 펼칠 때 기본 탭: 방금 알림이 왔으면 알림, 재생 중이면 음악, 아니면 도구.
     public static func preferred(isPlaying: Bool, recentAlert: Bool = false) -> IslandTab {
@@ -134,6 +121,8 @@ struct IslandView: View {
         .shadow(color: .black.opacity(model.geometry.attachedToTop ? 0 : 0.3), radius: 6, y: 2)
         .contentShape(shape)
         .onTapGesture { model.onTap?() }
+        // 펼친 패널 바깥 둘레에 떠 있는 화면 버튼 (패널과 살짝 떨어진 별도 원).
+        .overlay { if model.mode == .expanded { IslandTabRing(model: model, inbox: inbox) } }
         // 비대칭 날개: 노치(화면 가운데)는 그대로 두고 모양만 옆으로 민다.
         .offset(x: model.geometry.horizontalOffset(for: model.mode))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -338,11 +327,15 @@ struct IslandView: View {
         let g = model.geometry
         let gap = g.attachedToTop ? (g.notch?.width ?? IslandGeometry.virtualNotchWidth) : 0
         return HStack(spacing: 0) {
-            HStack {
-                IslandTabBar(tab: Binding(get: { model.visibleTab }, set: { model.tab = $0 }), tabs: model.tabs, compact: g.collapsedHeight < 30)
+            HStack(spacing: 6) {
+                // 지금 화면 이름 (화면 전환은 패널 둘레의 동그란 버튼으로).
+                Label(model.visibleTab.title, systemImage: model.visibleTab.symbol)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .padding(.leading, IslandGeometry.topFlare + 12)
+            .padding(.leading, IslandGeometry.topFlare + 14)
             .frame(maxWidth: .infinity)
             Color.clear.frame(width: gap)
             HStack(spacing: 10) {

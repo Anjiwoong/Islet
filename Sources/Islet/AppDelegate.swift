@@ -203,10 +203,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #if DEBUG
         // 아일랜드 펼친 상태: 도구 탭, 음악 탭.
         tools.inputSourceLabel = "한"
-        Snapshot.render(island.snapshotView(tab: .tools), size: CGSize(width: 700, height: 200), name: "island-tools", to: dir, titled: false)
+        Snapshot.render(island.snapshotView(tab: .tools), size: CGSize(width: 700, height: 240), name: "island-tools", to: dir, titled: false)
         island.nowPlaying.setPreview(NowPlayingInfo(title: "Midnight Harbor", artist: "Low Tide Club", album: "Islet Sessions",
                                                     duration: 197, elapsed: 72, timestamp: Date(), playbackRate: 1, isPlaying: true))
-        Snapshot.render(island.snapshotView(tab: .music), size: CGSize(width: 700, height: 200), name: "island-music", to: dir, titled: false)
+        Snapshot.render(island.snapshotView(tab: .music), size: CGSize(width: 700, height: 240), name: "island-music", to: dir, titled: false)
         // 날개형 이벤트·알림 (높이는 노치 그대로)
         // 실제 알림 목록은 건드리지 않도록 예시 목록으로 바꿔 그린다.
         let demoInbox = NotificationInbox()
@@ -224,10 +224,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ("notice-power", IsletEvent(kind: .power, symbol: "battery.100.bolt", title: "충전 중", detail: "85%")),
         ]
         for (name, event) in events {
-            Snapshot.render(island.snapshotView(tab: .music, event: event), size: CGSize(width: 640, height: 200), name: name, to: dir, titled: false)
+            Snapshot.render(island.snapshotView(tab: .music, event: event), size: CGSize(width: 640, height: 240), name: name, to: dir, titled: false)
         }
-        Snapshot.render(island.snapshotView(tab: nil, inbox: demoInbox), size: CGSize(width: 700, height: 200), name: "island-unread", to: dir, titled: false)
-        Snapshot.render(island.snapshotView(tab: .alerts, inbox: demoInbox), size: CGSize(width: 700, height: 200), name: "island-alerts", to: dir, titled: false)
+        Snapshot.render(island.snapshotView(tab: nil, inbox: demoInbox), size: CGSize(width: 700, height: 240), name: "island-unread", to: dir, titled: false)
+        Snapshot.render(island.snapshotView(tab: .alerts, inbox: demoInbox), size: CGSize(width: 700, height: 240), name: "island-alerts", to: dir, titled: false)
+        // 둘레 화면 버튼 시안: 아래 둘레 · 양옆 둘레 (실제 설정은 건드리지 않도록 임시 구성으로).
+        let suite = "com.islet.app.snapshot-\(UUID().uuidString)"
+        if let demoDefaults = UserDefaults(suiteName: suite) {
+            let demoLayout = QuickLayoutStore(defaults: demoDefaults)
+            for placement in IslandButtonPlacement.allCases {
+                demoLayout.values.buttonPlacement = placement
+                Snapshot.render(island.snapshotView(tab: .music, inbox: demoInbox, layout: demoLayout), size: CGSize(width: 760, height: 240),
+                                name: "island-ring-\(placement.rawValue)", to: dir, titled: false)
+            }
+            demoDefaults.removePersistentDomain(forName: suite)
+        }
         // 클립보드 기록 팝업: 예시 기록으로 (실제 기록은 건드리지 않음).
         let clipDir = FileManager.default.temporaryDirectory.appendingPathComponent("islet-snapshot-clip-\(UUID().uuidString)")
         let demoHistory = ClipboardHistory(directory: clipDir)
@@ -247,9 +258,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         try? FileManager.default.createDirectory(at: shelfDir, withIntermediateDirectories: true)
         demoFiles.forEach { FileManager.default.createFile(atPath: $0.path, contents: Data("islet".utf8)) }
         Snapshot.render(island.snapshotView(tab: .shelf, shelf: ShelfStore(directory: shelfDir.appendingPathComponent("empty")), dropTargeted: true),
-                        size: CGSize(width: 700, height: 200), name: "island-shelf-drop", to: dir, titled: false)
+                        size: CGSize(width: 700, height: 240), name: "island-shelf-drop", to: dir, titled: false)
         demoShelf.add(demoFiles.reversed(), mode: .reference)
-        Snapshot.render(island.snapshotView(tab: .shelf, shelf: demoShelf), size: CGSize(width: 700, height: 200), name: "island-shelf", to: dir, titled: false)
+        Snapshot.render(island.snapshotView(tab: .shelf, shelf: demoShelf), size: CGSize(width: 700, height: 240), name: "island-shelf", to: dir, titled: false)
         try? FileManager.default.removeItem(at: shelfDir)
         island.nowPlaying.setPreview(nil)
         Snapshot.render(AppSwitcherFeature.snapshotView(), size: CGSize(width: 6 * 120 + 5 * 10 + 32, height: 152),

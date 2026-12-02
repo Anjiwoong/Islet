@@ -358,10 +358,11 @@ struct IslandSettingsView: View {
 public extension IslandFeature {
     /// 개발용 스냅샷: 노치 화면에서 펼친 아일랜드(지정한 탭)를 데스크톱 배경 위에 그린 뷰.
     func snapshotView(tab: IslandTab?, event: IsletEvent? = nil, shelf snapshotShelf: ShelfStore? = nil,
-                      inbox snapshotInbox: NotificationInbox? = nil, dropTargeted: Bool = false) -> AnyView {
+                      inbox snapshotInbox: NotificationInbox? = nil, layout: QuickLayoutStore? = nil,
+                      dropTargeted: Bool = false) -> AnyView {
         let geometry = IslandGeometry(screenFrame: CGRect(x: 0, y: 0, width: 1512, height: 982),
                                       notch: CGSize(width: 185, height: 32), menuBarHeight: 32, placement: .overMenuBar)
-        let model = IslandViewModel(geometry: geometry, nowPlaying: nowPlaying, shelf: snapshotShelf ?? shelf)
+        let model = IslandViewModel(geometry: geometry, nowPlaying: nowPlaying, shelf: snapshotShelf ?? shelf, layout: layout)
         model.inbox = snapshotInbox ?? inbox
         model.isDropTargeted = dropTargeted
         if tab == nil {
@@ -377,7 +378,7 @@ public extension IslandFeature {
             LinearGradient(colors: [Color(nsColor: .controlAccentColor).opacity(0.35), Color(nsColor: .windowBackgroundColor)],
                            startPoint: .top, endPoint: .bottom)
             Rectangle().fill(.bar).frame(height: 32)
-            IslandView(model: model).frame(height: geometry.size(for: .expanded).height + 10)
+            IslandView(model: model).frame(height: geometry.size(for: .expanded).height + IslandGeometry.ringBand + 30)
                 .environment(\.colorScheme, .dark)
         })
     }

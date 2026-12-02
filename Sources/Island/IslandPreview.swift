@@ -15,9 +15,9 @@ public enum IslandPreviewState: Hashable, Sendable {
         }
     }
 
-    /// 고를 수 있는 상태: 접힘 · 알림 날개 · (켠 탭들, 알림 탭 제외).
+    /// 고를 수 있는 상태: 접힘 · 알림 날개 · 켠 화면들.
     public static func choices(tabs: [IslandTab]) -> [IslandPreviewState] {
-        [.collapsed, .notification] + tabs.filter { $0 != .alerts }.map(Self.tab)
+        [.collapsed, .notification] + tabs.map(Self.tab)
     }
 
     /// 탭을 끄거나 순서를 바꿔 지금 상태가 없어졌으면 가장 가까운 것으로.
@@ -78,7 +78,7 @@ struct IslandLayoutPreview: View {
 
     /// 화면 맨 위 한 조각: 바탕 + 메뉴바 + 아일랜드. 라이트/다크 설정 배경 모두에 어울리게 시스템 색을 쓴다.
     private var desktop: some View {
-        let expandedHeight = Self.geometry.size(for: .expanded).height
+        let expandedHeight = Self.geometry.size(for: .expanded).height + IslandGeometry.ringBand + 24
         return ZStack(alignment: .top) {
             LinearGradient(colors: [Color(nsColor: .controlAccentColor).opacity(0.28), Color(nsColor: .controlAccentColor).opacity(0.06)],
                            startPoint: .top, endPoint: .bottom)

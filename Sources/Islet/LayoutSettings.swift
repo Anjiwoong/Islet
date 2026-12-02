@@ -43,14 +43,26 @@ struct NotchLayoutView: View {
                 // 실시간 미리보기: 실제 아일랜드와 같은 뷰 (접힘 · 알림 날개 · 펼친 탭)
                 preview()
 
-                LayoutGroup(title: "펼친 아일랜드 탭",
-                            footer: "켠 탭만 왼쪽부터 이 순서로 보입니다. 보관함·스크린샷은 담긴 것이 있을 때만 보이고, 다른 앱 알림을 받으면 '알림' 탭이 끝에 붙습니다. 탭은 하나 이상 켜 두어야 합니다.") {
+                LayoutGroup(title: "펼친 아일랜드 화면 버튼",
+                            footer: "펼친 패널 둘레에 동그란 버튼으로 이 순서대로 놓이고, 눌러서 패널 안 화면을 바꿉니다. 스크린샷·알림은 담긴 것이 있을 때만 보입니다. 늘 보이는 화면은 하나 이상 켜 두어야 합니다.") {
                     ReorderableRows(entries: layout.values.islandTabs.entries.map(\.id),
                                     isEnabled: { layout.values.islandTabs.isEnabled($0) },
                                     setEnabled: { layout.setTab($1, enabled: $0) },
                                     move: { layout.values.islandTabs.move($0, to: $1) }) { tab in
                         RowLabel(symbol: tab.symbol, tint: Color(white: 0.15), title: tab.title, summary: Self.summary(tab))
                     }
+                    Divider().padding(.leading, 40)
+                    HStack(spacing: 10) {
+                        Image(systemName: "circle.grid.cross").foregroundStyle(.secondary).frame(width: 18)
+                        Text("버튼 위치")
+                        Spacer(minLength: 8)
+                        Picker("버튼 위치", selection: $layout.values.buttonPlacement) {
+                            ForEach(IslandButtonPlacement.allCases, id: \.self) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented).labelsHidden().fixedSize()
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
                 }
 
                 LayoutGroup(title: "도구 탭 타일", footer: "잠자기 방지는 왼쪽 큰 카드로, 나머지는 두 줄씩 칸을 채웁니다. 너무 많이 켜면 타일이 좁아집니다 (권장: 3~5개).") {
@@ -66,7 +78,8 @@ struct NotchLayoutView: View {
                     Spacer()
                     Button("기본값으로 되돌리기") { layout.resetNotch() }
                         .disabled(layout.values.notchTiles == QuickLayoutStore.Values.defaults.notchTiles
-                                  && layout.values.islandTabs == QuickLayoutStore.Values.defaults.islandTabs)
+                                  && layout.values.islandTabs == QuickLayoutStore.Values.defaults.islandTabs
+                                  && layout.values.buttonPlacement == QuickLayoutStore.Values.defaults.buttonPlacement)
                 }
             }
             .padding(20)
@@ -79,6 +92,7 @@ struct NotchLayoutView: View {
         case .tools: "아래에서 고른 도구 타일"
         case .shelf: "노치로 끌어 온 파일 (설정 › 아일랜드에서 보관함을 켰을 때)"
         case .screenshots: "최근 스크린샷 (찍은 것이 있을 때만 보임)"
+        case .alerts: "받은 다른 앱 알림을 앱별로 (받은 것이 있을 때만 보임)"
         }
     }
 }

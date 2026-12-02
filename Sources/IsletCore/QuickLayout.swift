@@ -62,9 +62,9 @@ public enum QuickTile: String, Codable, CaseIterable, Sendable {
     public static let panelCandidates: [QuickTile] = [.keepAwake, .clipboard, .shelf, .keyboardClean, .inputSource, .uninstaller, .appSettings]
 }
 
-/// 펼친 아일랜드에서 고를 수 있는 탭 (알림 탭은 받은 알림이 있을 때 자동으로 붙는다).
+/// 펼친 아일랜드의 화면. 펼친 패널 둘레에 동그란 버튼으로 놓이며, 눌러서 패널 안 화면을 바꾼다.
 public enum IslandTabKind: String, Codable, CaseIterable, Sendable {
-    case music, tools, shelf, screenshots
+    case music, tools, shelf, screenshots, alerts
 
     public var title: String {
         switch self {
@@ -72,20 +72,37 @@ public enum IslandTabKind: String, Codable, CaseIterable, Sendable {
         case .tools: "도구"
         case .shelf: "보관함"
         case .screenshots: "스크린샷"
+        case .alerts: "알림"
         }
     }
 
     public var symbol: String {
         switch self {
         case .music: "music.note"
-        case .tools: "square.grid.2x2"
-        case .shelf: "tray.full"
+        case .tools: "square.grid.2x2.fill"
+        case .shelf: "tray.full.fill"
         case .screenshots: "camera.viewfinder"
+        case .alerts: "bell.fill"
         }
     }
 
-    /// 보일 내용이 있을 때만 나타나는 탭.
-    public var isConditional: Bool { self == .screenshots }
+    /// 보일 내용이 있을 때만 나타나는 화면 (찍은 스크린샷·받은 알림이 있을 때).
+    public var isConditional: Bool { self == .screenshots || self == .alerts }
+}
+
+/// 펼친 아일랜드의 화면 버튼을 패널 둘레 어디에 둘지.
+public enum IslandButtonPlacement: String, Codable, CaseIterable, Sendable {
+    /// 패널 아래 둘레에 한 줄로.
+    case bottom
+    /// 패널 왼쪽·오른쪽 옆에 나눠 세로로.
+    case sides
+
+    public var title: String {
+        switch self {
+        case .bottom: "아래 둘레"
+        case .sides: "양옆 둘레"
+        }
+    }
 }
 
 /// 순서가 있는 켜기/끄기 목록 (순수 값 — 테스트 대상).
@@ -147,6 +164,25 @@ public final class QuickLayoutStore: ObservableObject {
         public var notchTiles: LayoutList<QuickTile>
         public var panelTiles: LayoutList<QuickTile>
         public var islandTabs: LayoutList<IslandTabKind>
+        /// 화면 버튼 위치.
+        public var buttonPlacement: IslandButtonPlacement = .bottom
+
+        public init(notchTiles: LayoutList<QuickTile>, panelTiles: LayoutList<QuickTile>, islandTabs: LayoutList<IslandTabKind>,
+                    buttonPlacement: IslandButtonPlacement = .bottom) {
+            self.notchTiles = notchTiles
+            self.panelTiles = panelTiles
+            self.islandTabs = islandTabs
+            self.buttonPlacement = buttonPlacement
+        }
+
+        // 새 항목이 생겨도 예전 저장값이 초기화되지 않도록 없는 키는 기본값으로 읽는다.
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            notchTiles = try c.decode(LayoutList<QuickTile>.self, forKey: .notchTiles)
+            panelTiles = try c.decode(LayoutList<QuickTile>.self, forKey: .panelTiles)
+            islandTabs = try c.decode(LayoutList<IslandTabKind>.self, forKey: .islandTabs)
+            buttonPlacement = (try? c.decodeIfPresent(IslandButtonPlacement.self, forKey: .buttonPlacement)) ?? .bottom
+        }
 
         /// 기본 구성: 자주 누르는 것만. 입력기·앱 삭제 등은 꺼 두고 설정에서 켤 수 있다.
         public static let defaults = Values(
@@ -159,13 +195,14 @@ public final class QuickLayoutStore: ObservableObject {
                                     .init(id: .inputSource, enabled: false), .init(id: .uninstaller, enabled: false),
                                     .init(id: .appSettings, enabled: false)]),
             islandTabs: LayoutList([.init(id: .music, enabled: true), .init(id: .tools, enabled: true), .init(id: .shelf, enabled: true),
-                                    .init(id: .screenshots, enabled: true)]))
+                                    .init(id: .screenshots, enabled: true), .init(id: .alerts, enabled: true)]))
 
         func normalized() -> Values {
             let d = Values.defaults
             return Values(notchTiles: notchTiles.normalized(candidates: QuickTile.notchCandidates, defaults: d.notchTiles),
                           panelTiles: panelTiles.normalized(candidates: QuickTile.panelCandidates, defaults: d.panelTiles),
-                          islandTabs: islandTabs.normalized(candidates: IslandTabKind.allCases, defaults: d.islandTabs))
+                          islandTabs: islandTabs.normalized(candidates: IslandTabKind.allCases, defaults: d.islandTabs),
+                          buttonPlacement: buttonPlacement)
         }
     }
 
@@ -186,6 +223,7 @@ public final class QuickLayoutStore: ObservableObject {
     public func resetNotch() {
         values.notchTiles = Values.defaults.notchTiles
         values.islandTabs = Values.defaults.islandTabs
+        values.buttonPlacement = Values.defaults.buttonPlacement
     }
 
     public func resetPanel() {

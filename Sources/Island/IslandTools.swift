@@ -3,39 +3,108 @@ import IsletCore
 
 // 펼친 아일랜드의 [음악 | 도구] 탭 머리줄과 도구 탭. 아일랜드는 항상 검은 바탕(다크)이다.
 
-/// 작은 세그먼트 탭 (펼친 아일랜드 윗줄 왼쪽 날개).
-struct IslandTabBar: View {
-    @Binding var tab: IslandTab
-    let tabs: [IslandTab]
-    /// 노치가 낮으면(메뉴바 높이) 아이콘만.
-    var compact = false
+/// 펼친 패널 바깥 둘레에 떠 있는 동그란 화면 버튼들 (패널과 같은 검은 재질, 살짝 떨어진 별도 원).
+/// 노치 구성에서 고른 화면을 그 순서대로 놓고, 누르면 패널 안 화면이 바뀐다. 고른 것만 흰색으로 강조.
+/// 마우스를 올리면 이름이 버튼 옆에 보인다. 위치는 아래 둘레(한 줄) 또는 양옆 둘레(반씩 세로로).
+struct IslandTabRing: View {
+    @ObservedObject var model: IslandViewModel
+    @ObservedObject var inbox: NotificationInbox
+    @State private var hovered: IslandTab?
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(tabs, id: \.self) { item in
-                Button { tab = item } label: {
-                    Group {
-                        // 좁은 날개에 맞추기: 선택된 탭만 글자, 나머지는 아이콘만 (탭이 셋이거나 노치가 낮을 때).
-                        if compact || (tabs.count > 2 && tab != item) {
-                            Image(systemName: item.symbol)
-                        } else {
-                            Label(item.title, systemImage: item.symbol)
-                        }
-                    }
-                    .lineLimit(1)
-                    .fixedSize()
-                    .font(.system(size: 11, weight: tab == item ? .semibold : .regular))
-                    .foregroundStyle(.white.opacity(tab == item ? 1 : 0.6))
-                    .padding(.horizontal, compact ? 7 : 8).padding(.vertical, 3)
-                    .background(tab == item ? Color.white.opacity(0.2) : .clear, in: Capsule())
-                    .contentShape(Rectangle())
+        let tabs = model.tabs
+        let s = IslandGeometry.ringButtonSize, gap = IslandGeometry.ringGap
+        ZStack {
+            switch model.buttonPlacement {
+            case .bottom:
+                HStack(spacing: IslandGeometry.ringSpacing) {
+                    ForEach(tabs, id: \.self) { button($0, tooltipEdge: .bottom) }
                 }
-                .buttonStyle(.plain)
-                .help(item.title)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .offset(y: s + gap)
+            case .sides:
+                let split = IslandTabRingLayout.split(tabs)
+                VStack(spacing: IslandGeometry.ringSpacing) {
+                    ForEach(split.left, id: \.self) { button($0, tooltipEdge: .leading) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .offset(x: -(s + gap), y: model.geometry.collapsedHeight / 2)
+                VStack(spacing: IslandGeometry.ringSpacing) {
+                    ForEach(split.right, id: \.self) { button($0, tooltipEdge: .trailing) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                .offset(x: s + gap, y: model.geometry.collapsedHeight / 2)
             }
         }
-        .padding(2)
-        .background(Color.white.opacity(0.1), in: Capsule())
+        .animation(.easeInOut(duration: 0.15), value: model.visibleTab)
+    }
+
+    private func button(_ tab: IslandTab, tooltipEdge: Edge) -> some View {
+        let selected = model.visibleTab == tab
+        let s = IslandGeometry.ringButtonSize
+        return Button { model.tab = tab } label: {
+            Image(systemName: tab.symbol)
+                .font(.system(size: s * 0.43, weight: .semibold))
+                .foregroundStyle(selected ? Color.black : Color.white.opacity(hovered == tab ? 1 : 0.78))
+                .frame(width: s, height: s)
+                .background(Circle().fill(selected ? Color.white : Color.black))
+                .overlay(Circle().strokeBorder(Color.white.opacity(selected ? 0 : (hovered == tab ? 0.35 : 0.16)), lineWidth: 1))
+                .overlay(alignment: .topTrailing) {
+                    if tab == .alerts, inbox.unreadCount > 0 {
+                        Circle().fill(Color.red).frame(width: 8, height: 8)
+                            .overlay(Circle().strokeBorder(Color.black, lineWidth: 1.5))
+                            .offset(x: 1, y: -1)
+                    }
+                }
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(tab.title)
+        .onHover { inside in
+            if inside { hovered = tab } else if hovered == tab { hovered = nil }
+        }
+        .overlay(alignment: tooltipAlignment(tooltipEdge)) {
+            if hovered == tab {
+                Text(tab.title)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(Capsule().fill(Color.black))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+                    .fixedSize()
+                    .offset(tooltipOffset(tooltipEdge))
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    private func tooltipAlignment(_ edge: Edge) -> Alignment {
+        switch edge {
+        case .bottom: .bottom
+        case .leading: .leading
+        case .trailing: .trailing
+        case .top: .top
+        }
+    }
+
+    private func tooltipOffset(_ edge: Edge) -> CGSize {
+        let d = IslandGeometry.ringButtonSize / 2 + 12
+        switch edge {
+        case .bottom: return CGSize(width: 0, height: d)
+        case .leading: return CGSize(width: -(d + 14), height: 0)
+        case .trailing: return CGSize(width: d + 14, height: 0)
+        case .top: return CGSize(width: 0, height: -d)
+        }
+    }
+}
+
+/// 둘레 버튼 배치 규칙 (순수 — 테스트 대상).
+enum IslandTabRingLayout {
+    /// 양옆 배치: 앞쪽 절반(홀수면 하나 더)은 왼쪽, 나머지는 오른쪽.
+    static func split(_ tabs: [IslandTab]) -> (left: [IslandTab], right: [IslandTab]) {
+        let n = (tabs.count + 1) / 2
+        return (Array(tabs.prefix(n)), Array(tabs.dropFirst(n)))
     }
 }
 

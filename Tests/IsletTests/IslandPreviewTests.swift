@@ -4,9 +4,9 @@ import XCTest
 
 @MainActor
 final class IslandPreviewTests: XCTestCase {
-    func testChoicesFollowEnabledTabsWithoutAlerts() {
+    func testChoicesFollowEnabledTabs() {
         XCTAssertEqual(IslandPreviewState.choices(tabs: [.music, .tools, .shelf, .alerts]),
-                       [.collapsed, .notification, .tab(.music), .tab(.tools), .tab(.shelf)])
+                       [.collapsed, .notification, .tab(.music), .tab(.tools), .tab(.shelf), .tab(.alerts)])
         XCTAssertEqual(IslandPreviewState.choices(tabs: [.tools]).map(\.title), ["접힘", "알림", "도구"])
     }
 
@@ -25,10 +25,11 @@ final class IslandPreviewTests: XCTestCase {
         let model = IslandViewModel(geometry: IslandLayoutPreview.geometry, nowPlaying: NowPlayingCenter(),
                                     shelf: ShelfStore(directory: dir), layout: layout)
         model.isPreview = true
-        XCTAssertEqual(model.tabs, [.music, .tools, .shelf])
+        XCTAssertEqual(model.tabs, [.music, .tools, .shelf, .screenshots, .alerts])
         layout.values.islandTabs.move(.shelf, to: .music)
         layout.setTab(.music, enabled: false)
-        XCTAssertEqual(model.tabs, [.shelf, .tools])
+        layout.setTab(.alerts, enabled: false)
+        XCTAssertEqual(model.tabs, [.shelf, .tools, .screenshots])
         model.tab = .music
         XCTAssertEqual(model.visibleTab, .shelf) // 꺼진 탭을 보고 있었으면 첫 탭
     }

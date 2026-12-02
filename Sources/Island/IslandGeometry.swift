@@ -1,4 +1,5 @@
 import CoreGraphics
+import IsletCore
 
 /// 노치 없는 화면에서 아일랜드를 둘 위치.
 public enum IslandPlacement: String, Codable, CaseIterable, Sendable {
@@ -72,6 +73,23 @@ public struct IslandGeometry: Equatable, Sendable {
         guard attachedToTop, case .notification(let l, let r) = mode else { return 0 }
         return (Self.clamp(r, Self.rightWingRange) - Self.clamp(l, Self.leftWingRange)) / 2
     }
+    /// 펼친 패널 둘레의 동그란 화면 버튼: 지름, 패널과의 간격, 버튼 사이 간격.
+    public static let ringButtonSize: CGFloat = 28
+    public static let ringGap: CGFloat = 7
+    public static let ringSpacing: CGFloat = 7
+    /// 버튼이 차지하는 띠 두께 (창 크기·마우스 판정에 더한다).
+    public static var ringBand: CGFloat { ringButtonSize + ringGap + 3 }
+
+    /// 펼친 상태에서 마우스로 다룰 영역: 패널 + 버튼이 놓인 둘레.
+    public func interactiveFrame(for mode: Mode, placement: IslandButtonPlacement) -> CGRect {
+        let frame = frame(for: mode)
+        guard mode == .expanded else { return frame }
+        switch placement {
+        case .bottom: return CGRect(x: frame.minX, y: frame.minY - Self.ringBand, width: frame.width, height: frame.height + Self.ringBand)
+        case .sides: return frame.insetBy(dx: -Self.ringBand, dy: 0)
+        }
+    }
+
     /// 노치 없는 화면에 그리는 "가상 노치"의 너비 (MacBook 노치와 비슷하게).
     public static let virtualNotchWidth: CGFloat = 190
     /// 노치 아래 모서리 바깥으로 살짝 퍼지는 곡선(진짜 노치의 위쪽 모서리 모양) 폭.
