@@ -4,16 +4,20 @@ import Foundation
 public struct AppIdentity: Equatable, Sendable {
     public var url: URL
     public var bundleIdentifier: String?
-    /// 이름 후보 (CFBundleName, CFBundleDisplayName, 실행 파일 이름, .app 파일 이름) — 중복 제거.
+    /// 이름 후보 (CFBundleName, CFBundleDisplayName, .app 파일 이름) — 중복 제거.
     public var names: [String]
+    /// 실행 파일 이름 (CFBundleExecutable). 여러 앱이 같은 이름을 쓰기도 해서(예: 공통 런타임 이름) 따로 둔다.
+    public var executableName: String?
 
-    public init(url: URL, bundleIdentifier: String?, names: [String]) {
+    public init(url: URL, bundleIdentifier: String?, names: [String], executableName: String? = nil) {
         self.url = url
         self.bundleIdentifier = bundleIdentifier
         var seen = Set<String>()
         self.names = names
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+        let exec = executableName?.trimmingCharacters(in: .whitespaces)
+        self.executableName = (exec?.isEmpty == false && !seen.contains(exec!.lowercased())) ? exec : nil
     }
 
     public init?(appURL: URL) {
@@ -22,9 +26,8 @@ public struct AppIdentity: Equatable, Sendable {
         self.init(url: appURL, bundleIdentifier: bundle.bundleIdentifier, names: [
             info["CFBundleName"] as? String,
             info["CFBundleDisplayName"] as? String,
-            info["CFBundleExecutable"] as? String,
             appURL.deletingPathExtension().lastPathComponent,
-        ].compactMap { $0 })
+        ].compactMap { $0 }, executableName: info["CFBundleExecutable"] as? String)
     }
 }
 
@@ -32,8 +35,16 @@ public struct AppIdentity: Equatable, Sendable {
 public struct Leftover: Identifiable, Hashable, Sendable {
     public enum Reason: String, Sendable {
         case appBundle = "앱 본체"
+        /// 번들 ID 와 정확히 같은 이름 (com.foo.App, com.foo.App.plist, .savedState, TEAMID.com.foo.App 등).
         case bundleID = "번들 ID 일치"
+        /// 번들 ID 로 시작하는 다른 이름 (com.foo.App.helper, com.foo.App.canary …). 같은 회사의 다른 앱일 수 있다.
+        case bundleIDPrefix = "번들 ID 로 시작"
         case name = "이름 일치"
+        /// 실행 파일 이름과 같은 폴더. 같은 실행 파일 이름을 쓰는 다른 앱의 것일 수 있다.
+        case executableName = "실행 파일 이름 일치"
+
+        /// 다른 앱 데이터일 수 있어 기본으로 체크하지 않는 항목.
+        public var mayBelongToOtherApp: Bool { self == .bundleIDPrefix || self == .executableName }
     }
 
     public var id: URL { url }
@@ -41,6 +52,9 @@ public struct Leftover: Identifiable, Hashable, Sendable {
     public var reason: Reason
     /// 디스크 사용량(바이트). 계산 전이면 nil.
     public var size: Int64?
+
+    /// 기본으로 체크할지 (다른 앱 데이터일 수 있는 항목은 사용자가 직접 고른다).
+    public var selectedByDefault: Bool { !reason.mayBelongToOtherApp }
 }
 
 /// ~/Library 에서 앱의 관련 파일을 찾는다.
@@ -89,28 +103,43 @@ public struct LeftoverScanner: Sendable {
         return result
     }
 
+    /// 번들 ID 바로 뒤에 붙어도 '그 앱 것'으로 보는 꼬리 (정확한 일치로 친다).
+    static let exactSuffixes = [".plist", ".savedstate", ".binarycookies"]
+
     /// 파일/폴더 이름 하나가 앱과 관련 있는지.
     ///
-    /// 번들 ID `com.foo.App` 기준 일치 예:
-    /// `com.foo.App`, `com.foo.App.plist`, `com.foo.App.savedState`, `com.foo.App.helper`,
-    /// `com.foo.App.ABC123.plist`(ByHost), `TEAMID.com.foo.App`, `group.com.foo.App`(Group Containers).
-    /// `com.foo.AppStore` 처럼 접두사만 같은 다른 앱은 일치하지 않는다.
+    /// 번들 ID `com.foo.App` 기준
+    /// - 정확한 일치(`.bundleID`, 기본 체크): `com.foo.App`, `com.foo.App.plist`, `com.foo.App.savedState`,
+    ///   `com.foo.App.binarycookies`, `com.foo.App.3A1B-2C.plist`(ByHost 하드웨어 ID), `TEAMID.com.foo.App`, `group.com.foo.App`
+    /// - 번들 ID 로 시작(`.bundleIDPrefix`, 기본 체크 해제): `com.foo.App.helper`, `com.foo.App.canary.plist`,
+    ///   `TEAMID.com.foo.App.shared` — 같은 회사의 다른 앱(예: 미리보기판)일 수 있다
+    /// - `com.foo.AppStore` 처럼 접두사만 같은 다른 이름은 일치하지 않는다.
     public static func match(entry: String, app: AppIdentity, allowNameMatch: Bool) -> Leftover.Reason? {
         let lower = entry.lowercased()
         if let bid = app.bundleIdentifier?.lowercased(), !bid.isEmpty {
-            if lower == bid || lower.hasPrefix(bid + ".") { return .bundleID }
-            // Group Containers: "TEAMID.com.foo.App", "group.com.foo.App", "TEAMID.com.foo.App.shared"
+            if lower == bid || exactSuffixes.contains(where: { lower == bid + $0 }) { return .bundleID }
+            if lower.hasPrefix(bid + ".") {
+                let rest = lower.dropFirst(bid.count + 1)
+                // ByHost: com.foo.App.<하드웨어 ID>.plist
+                if rest.hasSuffix(".plist") {
+                    let middle = rest.dropLast(".plist".count)
+                    if middle.count >= 6, middle.allSatisfy({ $0.isHexDigit || $0 == "-" }) { return .bundleID }
+                }
+                return .bundleIDPrefix
+            }
+            // Group Containers: "TEAMID.com.foo.App", "group.com.foo.App" (정확) / "TEAMID.com.foo.App.shared" (접두)
             if let range = lower.range(of: "." + bid) {
                 let after = lower[range.upperBound...]
-                if after.isEmpty || after.hasPrefix(".") { return .bundleID }
+                if after.isEmpty { return .bundleID }
+                if after.hasPrefix(".") { return .bundleIDPrefix }
             }
         }
         if allowNameMatch {
             // 이름은 너무 흔한 짧은 이름(예: "Go")을 피하려고 3자 이상, 정확히 일치할 때만.
             let base = (entry as NSString).deletingPathExtension.lowercased()
-            if app.names.contains(where: { $0.count >= 3 && ($0.lowercased() == lower || $0.lowercased() == base) }) {
-                return .name
-            }
+            func same(_ name: String) -> Bool { name.count >= 3 && (name.lowercased() == lower || name.lowercased() == base) }
+            if app.names.contains(where: same) { return .name }
+            if let exec = app.executableName, same(exec) { return .executableName }
         }
         return nil
     }

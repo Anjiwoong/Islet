@@ -58,7 +58,8 @@ final class UninstallerModel: ObservableObject {
             let found = await Task.detached { scanner.scan(app).filter { FileManager.default.fileExists(atPath: $0.url.path) } }.value
             guard let self, !Task.isCancelled else { return }
             self.leftovers = found
-            self.selected = Set(found.map(\.url))
+            // 다른 앱 데이터일 수 있는 항목(번들 ID 로 시작·실행 파일 이름 일치)은 기본으로 체크하지 않는다.
+            self.selected = Set(found.filter(\.selectedByDefault).map(\.url))
             self.isScanning = false
             // 용량은 하나씩 백그라운드에서 계산해 채운다.
             for item in found {

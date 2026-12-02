@@ -90,7 +90,12 @@ struct UninstallerView: View {
                             Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path)).resizable().frame(width: 16, height: 16)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(displayPath(item.url)).lineLimit(1).truncationMode(.middle)
-                                Text(item.reason.rawValue).font(.caption2).foregroundStyle(.secondary)
+                                if item.reason.mayBelongToOtherApp {
+                                    Label("\(item.reason.rawValue) · 다른 앱 데이터일 수 있음 — 확인 후 체크하세요", systemImage: "exclamationmark.triangle.fill")
+                                        .font(.caption2).foregroundStyle(.orange)
+                                } else {
+                                    Text(item.reason.rawValue).font(.caption2).foregroundStyle(.secondary)
+                                }
                             }
                             Spacer()
                             Text(item.size.map(format) ?? "…").monospacedDigit().foregroundStyle(.secondary)

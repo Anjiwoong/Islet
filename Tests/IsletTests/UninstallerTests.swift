@@ -7,10 +7,37 @@ final class LeftoverMatchTests: XCTestCase {
 
     func testBundleIDMatches() {
         for name in ["com.foo.FooBar", "com.foo.foobar", "com.foo.FooBar.plist", "com.foo.FooBar.savedState",
-                     "com.foo.FooBar.helper", "com.foo.FooBar.3A1B2C.plist", "ABCDE12345.com.foo.FooBar",
-                     "group.com.foo.FooBar", "ABCDE12345.com.foo.FooBar.shared"] {
+                     "com.foo.FooBar.binarycookies", "com.foo.FooBar.3A1B2C.plist", "com.foo.FooBar.ABC-123.plist",
+                     "ABCDE12345.com.foo.FooBar", "group.com.foo.FooBar"] {
             XCTAssertEqual(LeftoverScanner.match(entry: name, app: app, allowNameMatch: false), .bundleID, name)
         }
+    }
+
+    func testPrefixMatchesAreFlaggedAndNotSelectedByDefault() {
+        // 같은 회사의 미리보기판·도우미처럼 번들 ID 로 시작하는 다른 이름.
+        for name in ["com.foo.FooBar.helper", "com.foo.FooBar.canary", "com.foo.FooBar.canary.plist",
+                     "com.foo.FooBar.canary.savedState", "ABCDE12345.com.foo.FooBar.shared", "com.foo.FooBar.updater.plist"] {
+            let reason = LeftoverScanner.match(entry: name, app: app, allowNameMatch: true)
+            XCTAssertEqual(reason, .bundleIDPrefix, name)
+            XCTAssertEqual(reason?.mayBelongToOtherApp, true, name)
+        }
+        XCTAssertFalse(Leftover(url: URL(fileURLWithPath: "/x/com.foo.FooBar.canary"), reason: .bundleIDPrefix).selectedByDefault)
+        XCTAssertTrue(Leftover(url: URL(fileURLWithPath: "/x/com.foo.FooBar"), reason: .bundleID).selectedByDefault)
+        XCTAssertTrue(Leftover(url: URL(fileURLWithPath: "/x/Foo Bar"), reason: .name).selectedByDefault)
+    }
+
+    func testExecutableNameMatchIsFlagged() {
+        // 실행 파일 이름이 여러 앱이 함께 쓰는 런타임 이름인 경우.
+        let shared = AppIdentity(url: URL(fileURLWithPath: "/Applications/Editor.app"), bundleIdentifier: "com.example.editor",
+                                 names: ["Editor"], executableName: "Runtime")
+        XCTAssertEqual(LeftoverScanner.match(entry: "Runtime", app: shared, allowNameMatch: true), .executableName)
+        XCTAssertEqual(LeftoverScanner.match(entry: "Editor", app: shared, allowNameMatch: true), .name)
+        XCTAssertTrue(Leftover.Reason.executableName.mayBelongToOtherApp)
+        // 실행 파일 이름이 앱 이름과 같으면 그냥 이름 일치.
+        let same = AppIdentity(url: URL(fileURLWithPath: "/Applications/Foo Bar.app"), bundleIdentifier: "com.foo.FooBar",
+                               names: ["FooBar"], executableName: "FooBar")
+        XCTAssertNil(same.executableName)
+        XCTAssertEqual(LeftoverScanner.match(entry: "FooBar", app: same, allowNameMatch: true), .name)
     }
 
     func testSimilarButDifferentAppsDoNotMatch() {
