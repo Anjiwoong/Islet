@@ -21,7 +21,7 @@ let package = Package(
         ),
         .testTarget(
             name: "IsletTests",
-            dependencies: ["IsletCore", "Launcher", "InputSource", "KeepAwake", "Window"]
+            dependencies: ["IsletCore", "Launcher", "InputSource", "KeepAwake", "Window", "AppSwitcher", "Uninstaller"]
         ),
     ]
 )

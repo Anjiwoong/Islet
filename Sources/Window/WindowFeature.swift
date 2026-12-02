@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import SwiftUI
 import IsletCore
 
@@ -50,17 +49,13 @@ public final class WindowFeature: IsletFeature {
 
 struct WindowSettingsView: View {
     @ObservedObject var store: WindowShortcutStore
-    @State private var isTrusted = WindowManager.isTrusted
-    private let trustTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("윈도우 정렬").font(.title2.bold())
             Text("단축키로 맨 앞 창을 정렬합니다.").foregroundStyle(.secondary)
 
-            if !isTrusted {
-                AccessibilityNotice()
-            }
+            PermissionNotice(.accessibility, reason: "다른 앱의 창을 움직이려면")
 
             Form {
                 ForEach(WindowAction.allCases) { action in
@@ -88,29 +83,5 @@ struct WindowSettingsView: View {
             }
         }
         .padding(20)
-        .onReceive(trustTimer) { _ in isTrusted = WindowManager.isTrusted }
-    }
-}
-
-private struct AccessibilityNotice: View {
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.yellow)
-                .font(.title2)
-            VStack(alignment: .leading, spacing: 6) {
-                Text("손쉬운 사용 권한이 필요합니다").font(.headline)
-                Text("다른 앱의 창을 움직이려면 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용에서 Islet 을 켜 주세요. 켜면 이 안내는 자동으로 사라집니다.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    Button("권한 요청") { WindowManager.requestTrust() }
-                    Button("시스템 설정 열기") { WindowManager.openAccessibilitySettings() }
-                }
-            }
-        }
-        .padding(12)
-        .background(.yellow.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
     }
 }

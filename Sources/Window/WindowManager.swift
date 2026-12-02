@@ -1,27 +1,13 @@
 import AppKit
 import ApplicationServices
+import IsletCore
 
 /// AXUIElement 로 앞 창의 위치·크기를 바꾼다. 손쉬운 사용 권한이 필요하다.
 @MainActor
 enum WindowManager {
-    static var isTrusted: Bool { AXIsProcessTrusted() }
-
-    /// 권한이 없으면 시스템 권한 요청 대화상자를 띄운다 (처음 한 번만 뜸).
-    @discardableResult
-    static func requestTrust() -> Bool {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        return AXIsProcessTrustedWithOptions(options)
-    }
-
-    static func openAccessibilitySettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
     static func perform(_ action: WindowAction) {
-        guard isTrusted else {
-            requestTrust()
+        guard Permission.accessibility.isGranted else {
+            Permission.accessibility.request()
             return
         }
         guard let app = NSWorkspace.shared.frontmostApplication,

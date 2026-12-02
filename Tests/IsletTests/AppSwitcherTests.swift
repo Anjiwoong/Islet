@@ -1,0 +1,101 @@
+import XCTest
+@testable import AppSwitcher
+
+final class SwitcherItemBuilderTests: XCTestCase {
+    let big = CGRect(x: 0, y: 0, width: 800, height: 600)
+
+    func testMergesAXAndCGWindowsInZOrder() {
+        let cg = [
+            CGWindowRecord(id: 10, pid: 1, bounds: big, isOnScreen: true),             // 앞 창
+            CGWindowRecord(id: 11, pid: 1, bounds: CGRect(x: 0, y: 0, width: 20, height: 20), isOnScreen: true), // 너무 작음
+            CGWindowRecord(id: 20, pid: 2, bounds: big, isOnScreen: true),
+            CGWindowRecord(id: 21, pid: 2, layer: 3, bounds: big, isOnScreen: true),   // 플로팅 레이어
+            CGWindowRecord(id: 22, pid: 2, bounds: big, isOnScreen: true),             // AX 에 없는 화면 위 창(팔레트 등)
+            CGWindowRecord(id: 12, pid: 1, bounds: big, isOnScreen: false),            // 최소화 (AX 있음)
+            CGWindowRecord(id: 30, pid: 3, bounds: big, isOnScreen: false, title: "다른 Space"),
+            CGWindowRecord(id: 31, pid: 3, bounds: big, isOnScreen: false),            // Space 없는 숨은 창
+            CGWindowRecord(id: 99, pid: 99, bounds: big, isOnScreen: true),            // 일반 앱 아님
+        ]
+        let ax: [CGWindowID: AXWindowRecord] = [
+            10: .init(title: "문서 1", isMinimized: false),
+            20: .init(title: "", isMinimized: false),
+            12: .init(title: "문서 2", isMinimized: true),
+        ]
+        let items = SwitcherItemBuilder.build(
+            cgWindows: cg, axWindows: ax, regularApps: [1, 2, 3, 4],
+            appNames: [1: "에디터", 2: "브라우저", 3: "메모", 4: "창 없는 앱"],
+            axTrusted: true, isInUserSpace: { $0 == 30 })
+
+        XCTAssertEqual(items.map(\.windowID), [10, 20, 12, 30, nil])
+        XCTAssertEqual(items.map(\.kind), [.visible, .visible, .minimized, .otherSpace, .appOnly])
+        XCTAssertEqual(items.map(\.title), ["문서 1", "브라우저", "문서 2", "다른 Space", "창 없는 앱"])
+    }
+
+    func testWithoutAccessibilityUsesOnScreenCGWindows() {
+        let cg = [CGWindowRecord(id: 1, pid: 1, bounds: big, isOnScreen: true, title: nil)]
+        let items = SwitcherItemBuilder.build(cgWindows: cg, axWindows: [:], regularApps: [1], appNames: [1: "앱"],
+                                              axTrusted: false, isInUserSpace: { _ in false })
+        XCTAssertEqual(items, [SwitcherCandidate(pid: 1, windowID: 1, title: "앱", kind: .visible)])
+    }
+
+    func testNonStandardAXWindowsAreSkipped() {
+        let cg = [CGWindowRecord(id: 1, pid: 1, bounds: big, isOnScreen: true)]
+        let items = SwitcherItemBuilder.build(cgWindows: cg, axWindows: [1: .init(title: "팔레트", isMinimized: false, isStandard: false)],
+                                              regularApps: [1], appNames: [1: "앱"], axTrusted: true, isInUserSpace: { _ in false })
+        XCTAssertEqual(items.map(\.kind), [.appOnly])
+    }
+}
+
+final class SwitcherSelectionTests: XCTestCase {
+    func testStartsOnPreviousWindowAndWraps() {
+        var s = SwitcherSelection(count: 3, columns: 3)
+        XCTAssertEqual(s.index, 1)
+        s.next(); XCTAssertEqual(s.index, 2)
+        s.next(); XCTAssertEqual(s.index, 0)
+        s.previous(); XCTAssertEqual(s.index, 2)
+        XCTAssertEqual(SwitcherSelection(count: 1, columns: 1).index, 0)
+        var empty = SwitcherSelection(count: 0, columns: 1)
+        empty.next(); XCTAssertEqual(empty.index, 0)
+    }
+
+    func testGridUpDown() {
+        var s = SwitcherSelection(count: 7, columns: 3, initial: 1)
+        s.down(); XCTAssertEqual(s.index, 4)
+        s.down(); XCTAssertEqual(s.index, 4) // 7번째 칸(인덱스 7)은 없음
+        s.up(); s.up(); XCTAssertEqual(s.index, 1)
+    }
+
+    func testColumnsFitWidth() {
+        XCTAssertEqual(SwitcherSelection.columns(count: 20, tileWidth: 220, spacing: 10, availableWidth: 1000), 4)
+        XCTAssertEqual(SwitcherSelection.columns(count: 2, tileWidth: 220, spacing: 10, availableWidth: 1000), 2)
+        XCTAssertEqual(SwitcherSelection.columns(count: 5, tileWidth: 220, spacing: 10, availableWidth: 100), 1)
+    }
+
+    func testPrivateSpaceAPIIsAvailable() {
+        // 다른 Space 창 판별에 쓰는 SkyLight 함수가 이 macOS 에 있는지 (없으면 다른 Space 창이 빠진다).
+        XCTAssertTrue(SpaceInfo.isAvailable)
+    }
+}
+
+@MainActor
+final class AppSwitcherStoreTests: XCTestCase {
+    func testDefaultsAndPersistence() {
+        let suite = "IsletTests.Switcher.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = AppSwitcherStore(defaults: defaults)
+        XCTAssertEqual(store.settings.combo?.displayString, "⌥⇥")
+        XCTAssertTrue(store.settings.showThumbnails)
+
+        var changed = 0
+        store.onComboChange = { changed += 1 }
+        store.settings.showThumbnails = false
+        store.settings.combo = nil
+        XCTAssertEqual(changed, 1)
+
+        let reloaded = AppSwitcherStore(defaults: defaults)
+        XCTAssertNil(reloaded.settings.combo)
+        XCTAssertFalse(reloaded.settings.showThumbnails)
+    }
+}

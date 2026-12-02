@@ -13,8 +13,8 @@
 | 앱 단축키 (Raycast 대체) | `Launcher` | ✅ 구현 |
 | 앱별 입력기 자동 전환 (Input Source Pro 대체) | `InputSource` | ✅ 구현 |
 | 윈도우 정렬 | `Window` | ✅ 구현 |
-| Alt-Tab 스위처 | `AppSwitcher` | 준비 중 |
-| 앱 삭제 | `Uninstaller` | 준비 중 |
+| Alt-Tab 스위처 | `AppSwitcher` | ✅ 구현 |
+| 앱 삭제 | `Uninstaller` | ✅ 구현 |
 | 잠자기 방지 | `KeepAwake` | ✅ 구현 |
 | 다이내믹 아일랜드 (알림·음악, 외장 모니터 상단 중앙 포함) | `Island` | 준비 중 |
 
@@ -108,16 +108,39 @@ xcodebuild -scheme Islet -destination 'platform=macOS,arch=arm64' -derivedDataPa
 - 메뉴바·Dock 을 뺀 영역(visibleFrame) 기준으로 정렬하며, 창이 가장 많이 걸친 화면을 기준으로 합니다.
 - 다음 디스플레이는 화면을 왼쪽→오른쪽 순서로 순환합니다.
 
+### 앱 스위처 (Alt-Tab)
+
+- **⌥Tab** 을 누르면 마우스가 있는 모니터 가운데에 열린 창 목록(썸네일 또는 앱 아이콘 + 창 제목)이 뜹니다.
+- ⌥ 를 누른 채 **Tab / ⇧Tab / ← → ↑ ↓** 로 이동하고, **⌥ 를 떼면** 선택한 창이 앞으로 옵니다. ↩ 바로 전환, Esc 취소, 클릭으로도 선택할 수 있습니다.
+- 처음 선택은 두 번째 항목(직전 창)이라, ⌥Tab 을 짧게 눌렀다 떼면 바로 직전 창으로 돌아갑니다 (0.12초 안에 떼면 목록을 띄우지 않음).
+- 최소화된 창(− 표시), 다른 Space 의 창(⧉ 표시), 창이 없는 앱도 포함합니다. 다른 Space 의 창을 고르면 해당 Space 로 이동한 뒤 그 창을 올립니다.
+- 설정 창 **앱 스위처** 탭에서 단축키 변경(⌘Tab 은 시스템 예약이라 불가)과 썸네일 표시 여부를 바꿀 수 있습니다. 설정은 `appSwitcher.settings` 키에 저장됩니다.
+- 권한: 창 목록·최소화 창·특정 창 올리기에 **손쉬운 사용**, 썸네일에 **화면 기록** 권한이 필요합니다. 화면 기록 권한이 없으면 앱 아이콘만 표시합니다. 손쉬운 사용 권한이 없으면 현재 화면에 보이는 창만, 앱 단위로 전환합니다.
+- 구현 메모: 창과 CGWindowID 연결에 `_AXUIElementGetWindow`, 다른 Space 창 판별에 SkyLight `CGSCopySpacesForWindows` 비공개 API 를 씁니다 (Rectangle·AltTab 등이 쓰는 방식, 없으면 다른 Space 창만 빠짐). 썸네일은 ScreenCaptureKit 으로 찍습니다.
+
+### 앱 삭제
+
+1. 설정 → **앱 삭제** 탭에 `.app` 을 끌어다 놓거나 **앱 선택…**
+2. 앱 본체와 `~/Library` 의 관련 파일을 찾아 경로·이유·용량을 보여 줍니다. 찾는 위치:
+   Application Support, Application Scripts, Caches, Containers, Group Containers, Preferences(+ByHost), Saved Application State, LaunchAgents, HTTPStorages, WebKit, Cookies, Logs, CrashReporter
+   - **번들 ID 일치**: `com.foo.App`, `com.foo.App.plist`, `com.foo.App.savedState`, `TEAMID.com.foo.App`, `group.com.foo.App` 등 (`com.foo.AppPro` 같은 다른 앱은 제외)
+   - **이름 일치**: Application Support·Caches·Logs 에서만, 앱 이름(3자 이상)과 정확히 같은 항목
+3. 체크한 항목만 **휴지통으로 이동** (확인 대화상자 후 `NSWorkspace.recycle`). 영구 삭제하지 않으므로 휴지통에서 되살릴 수 있습니다.
+- 앱이 실행 중이면 이동 버튼이 꺼지고 **종료** 버튼이 나옵니다.
+- macOS 시스템 앱(`/System/…` 또는 `com.apple.*`)과 Islet 자신은 삭제할 수 없습니다.
+- 각 항목의 돋보기 버튼으로 Finder 에서 위치를 확인할 수 있습니다.
+
 메뉴바 메뉴의 **Islet 종료** (⌘Q) 로 종료합니다.
 
 ## 권한
 
 - **윈도우 정렬은 손쉬운 사용(Accessibility) 권한이 필요합니다.** 권한이 없으면 설정 창 윈도우 정렬 탭에 노란 안내와 **권한 요청** / **시스템 설정 열기** 버튼이 뜹니다. 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용에서 Islet 을 켜면 안내가 자동으로 사라집니다. 권한 없이 정렬 단축키를 누르면 권한 요청 대화상자가 뜹니다.
   - ⚠️ `scripts/build-app.sh` 는 ad-hoc 서명이라 **다시 빌드할 때마다 서명이 바뀌어 기존 권한이 무효가 될 수 있습니다.** 목록에 Islet 이 켜져 있는데도 동작하지 않으면 목록에서 Islet 을 `−` 로 지우고 다시 추가하세요 (또는 `tccutil reset Accessibility com.islet.app`). 항상 같은 경로(예: `/Applications/Islet.app`)에서 실행하는 것이 좋습니다.
+- **앱 스위처**도 손쉬운 사용 권한을 씁니다 (없으면 보이는 창만 앱 단위로 전환). 썸네일은 **화면 및 시스템 오디오 녹음** 권한이 필요하며, 없으면 아이콘만 보입니다. 설정 창 앱 스위처 탭에 두 권한의 안내·요청 버튼이 있습니다. 화면 기록 권한은 켠 뒤 Islet 을 재시작해야 적용될 수 있습니다.
+- **앱 삭제**는 기본적으로 권한이 필요 없지만, 다른 앱의 `~/Library/Containers` 등을 읽거나 옮길 때 macOS 가 "다른 앱의 데이터에 접근" 확인을 띄울 수 있고, `/Applications` 의 앱이 root 소유(일부 App Store·설치 프로그램 앱)이면 휴지통 이동이 실패할 수 있습니다 (실패 메시지가 표시됩니다 — 그때는 Finder 에서 삭제). 시스템 설정 › 개인정보 보호 및 보안 › 앱 관리 권한을 요구할 수도 있습니다.
 - **앱 단축키·입력기 자동 전환·잠자기 방지는 별도 권한이 필요 없습니다.** 입력기 전환은 공개 API(TIS)와 앱 활성화 알림만 사용합니다.
 - 앱 단축키: 전역 단축키는 Carbon `RegisterEventHotKey` 로 등록하므로 손쉬운 사용(Accessibility)·입력 모니터링 권한 없이 동작합니다.
 - 다른 앱/시스템이 이미 쓰는 단축키(예: ⌘Space)는 등록에 실패하며, 설정 화면에 빨간 글씨로 표시됩니다.
-- 앞으로 추가될 Alt-Tab 은 손쉬운 사용 권한, 창 미리보기는 화면 기록 권한이 필요할 예정입니다.
 
 ## 구조
 
@@ -127,13 +150,15 @@ Resources/Info.plist          # LSUIElement, com.islet.app, macOS 14
 scripts/build-app.sh          # SwiftPM 빌드 → Islet.app 조립 → ad-hoc 서명
 Sources/
   Islet/                      # 앱 본체: 진입점, 메뉴바 아이콘, 설정 창
-  IsletCore/                  # 공통: IsletFeature 프로토콜, 전역 단축키(HotKeyCenter), KeyCombo, 저장·앱 선택 도우미
+  IsletCore/                  # 공통: IsletFeature 프로토콜, 전역 단축키(HotKeyCenter), KeyCombo, 단축키 녹화 UI, 권한 안내, 저장·앱 선택 도우미
   Launcher/                   # 앱 단축키 (구현됨)
   InputSource/                # 앱별 입력기 자동 전환 (구현됨)
   KeepAwake/                  # 잠자기 방지 (구현됨)
   Window/                     # 윈도우 정렬 (구현됨)
-  AppSwitcher/ Uninstaller/ Island/   # 기능 모듈 (스텁)
-Tests/IsletTests/             # 저장소·단축키·입력 소스·잠자기 방지·창 프레임 계산 테스트
+  AppSwitcher/                # Alt-Tab 스위처 (구현됨)
+  Uninstaller/                # 앱 삭제 (구현됨)
+  Island/                     # 다이내믹 아일랜드 (스텁)
+Tests/IsletTests/             # 저장소·단축키·입력 소스·잠자기 방지·창 프레임 계산·스위처 항목·관련 파일 매칭 테스트
 ```
 
 - 각 기능은 `IsletCore` 에만 의존하는 독립 라이브러리 타깃이고, `IsletFeature` 프로토콜(`start()` / `stop()` / `makeSettingsView()`, 선택적으로 메뉴바 메뉴 항목 `makeMenuItems()` 와 아이콘 상태 `statusSymbol`)을 구현합니다.
