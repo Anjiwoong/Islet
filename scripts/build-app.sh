@@ -15,11 +15,13 @@ if [ -z "${SIGN_IDENTITY:-}" ]; then
   eval "$("$ROOT/scripts/signing-identity.sh")"
 fi
 export SIGN_IDENTITY SIGN_KEYCHAIN="${SIGN_KEYCHAIN:-}"
+# 모든 코드는 하드닝 런타임(--options runtime)으로 서명한다: DYLD_INSERT_LIBRARIES 같은 주입을 막아
+# 다른 프로세스가 Islet 이 받은 권한(손쉬운 사용·입력 모니터링·화면 녹화)을 빌려 쓰지 못하게.
 sign() {
   if [ -n "$SIGN_KEYCHAIN" ]; then
-    codesign --force --sign "$SIGN_IDENTITY" --keychain "$SIGN_KEYCHAIN" --timestamp=none "$@"
+    codesign --force --options runtime --sign "$SIGN_IDENTITY" --keychain "$SIGN_KEYCHAIN" --timestamp=none "$@"
   else
-    codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$@"
+    codesign --force --options runtime --sign "$SIGN_IDENTITY" --timestamp=none "$@"
   fi
 }
 
@@ -56,16 +58,27 @@ cp -R "$ROOT/build.noindex/MediaRemoteAdapter" "$APP/Contents/Resources/MediaRem
 mkdir -p "$APP/Contents/Frameworks"
 ditto "$BIN_DIR/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
 install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/Islet"
+# SwiftPM 이 넣는 툴체인·빌드 경로 rpath(Xcode·Metal 툴체인·@loader_path 등)는 지운다. 라이브러리 검증을 끈 상태에서
+# 번들 밖 경로에 같은 이름의 프레임워크를 심어 Islet 에 끼워 넣는 일(dylib 하이재킹)을 막기 위해서.
+otool -l "$APP/Contents/MacOS/Islet" | awk '/cmd LC_RPATH/ {getline; getline; print $2}' | while read -r rp; do
+  case "$rp" in
+    "@executable_path/../Frameworks"|/usr/lib/swift) ;;
+    *) install_name_tool -delete_rpath "$rp" "$APP/Contents/MacOS/Islet" ;;
+  esac
+done
 
 # 프레임워크들과 앱을 같은 인증서로 서명 (배포 시에는 Developer ID 로 교체).
-# Sparkle 은 안쪽 도우미(XPC 서비스·Autoupdate·Updater.app)부터 바깥쪽 순서로 다시 서명한다.
+# Sparkle 은 안쪽 도우미(XPC 서비스·Autoupdate·Updater.app)부터 바깥쪽 순서로 다시 서명한다
+# (원래 엔타이틀먼트가 있으면 유지).
 SPARKLE="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"
 for item in "$SPARKLE/XPCServices/Installer.xpc" "$SPARKLE/XPCServices/Downloader.xpc" "$SPARKLE/Autoupdate" "$SPARKLE/Updater.app"; do
-  [ -e "$item" ] && sign "$item"
+  [ -e "$item" ] && sign --preserve-metadata=entitlements "$item"
 done
 sign "$APP/Contents/Frameworks/Sparkle.framework"
 sign "$APP/Contents/Resources/MediaRemoteAdapter/MediaRemoteAdapter.framework"
-sign "$APP"
+# 엔타이틀먼트는 Resources/Islet.entitlements 의 최소 항목만 (Apple Events 자동화).
+sign --entitlements "$ROOT/Resources/Islet.entitlements" "$APP"
+codesign --verify --deep --strict "$APP"
 codesign -dr - "$APP" 2>&1 | sed -n 's/^designated => /서명 요구사항: /p'
 
 echo "완료: $APP"
