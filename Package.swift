@@ -1,0 +1,27 @@
+// swift-tools-version:5.10
+import PackageDescription
+
+// 기능별 모듈: 각 기능은 독립 라이브러리 타깃이며 IsletCore 에만 의존한다.
+let featureModules = ["Launcher", "InputSource", "Window", "AppSwitcher", "Uninstaller", "KeepAwake", "Island"]
+
+let package = Package(
+    name: "Islet",
+    platforms: [.macOS(.v14)],
+    products: [
+        .executable(name: "Islet", targets: ["Islet"]),
+    ],
+    targets: [
+        .target(name: "IsletCore"),
+    ] + featureModules.map { name in
+        .target(name: name, dependencies: ["IsletCore"])
+    } + [
+        .executableTarget(
+            name: "Islet",
+            dependencies: ["IsletCore"] + featureModules.map { .byName(name: $0) }
+        ),
+        .testTarget(
+            name: "IsletTests",
+            dependencies: ["IsletCore", "Launcher"]
+        ),
+    ]
+)
