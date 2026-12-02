@@ -71,7 +71,9 @@ echo "▶ Islet $VERSION ($BUILD)"
 
 # 2) 빌드 — 릴리스 전용 인증서 'Islet Release Signing'(관리자 Mac 에만 있음)으로 서명 → 업데이트 후에도 권한 유지
 ISLET_RELEASE_SIGNING=1 SIGN_IDENTITY="" "$ROOT/scripts/build-app.sh" release
-codesign -dvv "$ROOT/build.noindex/Islet.app" 2>&1 | grep -q '^Authority=Islet Release Signing$' \
+# (grep -q 를 파이프로 바로 물리면 pipefail 에서 codesign 이 SIGPIPE 로 실패할 수 있어 출력을 먼저 받는다)
+SIGN_INFO="$(codesign -dvv "$ROOT/build.noindex/Islet.app" 2>&1)"
+grep -q '^Authority=Islet Release Signing$' <<<"$SIGN_INFO" \
   || { echo "릴리스 인증서로 서명되지 않았습니다." >&2; exit 1; }
 
 # 3) zip (Sparkle 이 풀어서 설치한다. ditto 로 만들어야 심볼릭 링크·확장 속성이 보존된다)
@@ -102,7 +104,7 @@ printf '%s  Islet.zip\n' "$ZIP_SHA256" > "$DIST/Islet.zip.sha256"
 CERT_DIR="$(mktemp -d)"
 codesign -d --extract-certificates="$CERT_DIR/cert" "$ROOT/build.noindex/Islet.app" 2>/dev/null
 CERT_SHA256="$(openssl x509 -inform DER -in "$CERT_DIR/cert0" -noout -fingerprint -sha256 2>/dev/null | sed 's/.*=//; s/://g' | tr 'A-F' 'a-f')"
-SIGNER="$(codesign -dvv "$ROOT/build.noindex/Islet.app" 2>&1 | sed -n 's/^Authority=//p' | head -1)"
+SIGNER="$(sed -n 's/^Authority=//p' <<<"$SIGN_INFO" | sed -n 1p)"
 rm -rf "$CERT_DIR"
 RELEASE_NOTES="$DIST/release-notes.md"
 {

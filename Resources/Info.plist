@@ -46,10 +46,10 @@
 	<string>https://github.com/Anjiwoong/Islet/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>25BUFbjxOfTSwkK4r6xgtkKoU9Cnuo0n+Jq/I2qg9Sk=</string>
-	<key>SUScheduledCheckInterval</key>
-	<integer>86400</integer>
 	<key>SURequireSignedFeed</key>
 	<true/>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
 	<key>SUVerifyUpdateBeforeExtraction</key>
 	<true/>
 </dict>
