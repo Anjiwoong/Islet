@@ -13,6 +13,7 @@ import KeyboardClean
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 설정 창 사이드바 순서이기도 하다.
     let features: [IsletFeature] = [
+        GeneralFeature(),
         LauncherFeature(),
         InputSourceFeature(),
         WindowFeature(),
@@ -27,6 +28,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var settingsWindow = SettingsWindowController(features: features)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // 메뉴바 상주 앱이므로 창이 없어도 시스템이 자동 종료(automatic/sudden termination)하지 않게 한다.
+        ProcessInfo.processInfo.disableAutomaticTermination("Islet 은 메뉴바에 상주하는 앱입니다")
+        ProcessInfo.processInfo.disableSuddenTermination()
         setUpStatusItem()
         features.filter(\.isImplemented).forEach { $0.start() }
     }

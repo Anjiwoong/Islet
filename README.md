@@ -57,6 +57,13 @@ xcodebuild -scheme Islet -destination 'platform=macOS,arch=arm64' -derivedDataPa
 
 ## 사용법
 
+### 일반 · 로그인 시 자동 실행
+
+- `/Applications/Islet.app` 을 처음 실행하면 **로그인 시 자동 실행**이 한 번 자동으로 켜집니다 (`SMAppService.mainApp`).
+- 설정 창 **일반** 탭 또는 메뉴바 메뉴의 **로그인 시 자동 실행** 체크로 켜고 끕니다. 끄면 이후에도 꺼진 채 유지됩니다.
+- 시스템이 승인을 요구하면(상태 `requiresApproval`) 일반 탭에 안내와 **로그인 항목 설정 열기** 버튼이 나옵니다 (시스템 설정 › 일반 › 로그인 항목 및 확장 프로그램).
+- `/Applications` 밖(빌드 폴더 등)에서 실행한 개발 빌드는 자동 등록하지 않습니다.
+
 ### 앱 단축키
 
 1. 메뉴바의 Islet 아이콘(캡슐 모양) → **설정…** (⌘,)
