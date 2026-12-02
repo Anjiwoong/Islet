@@ -1,6 +1,7 @@
 import AppKit
 import CryptoKit
 import Foundation
+import IsletCore
 
 /// 클립보드 기록 한 항목.
 public struct ClipItem: Codable, Identifiable, Equatable, Sendable {
@@ -77,13 +78,19 @@ public struct ClipItem: Codable, Identifiable, Equatable, Sendable {
 /// 클립보드 기록 저장소. 이 Mac 에만 저장한다 (Application Support/Islet/Clipboard).
 ///
 /// - 같은 내용을 다시 복사하면 새로 쌓지 않고 맨 위로 올린다.
-/// - 개수 제한은 고정하지 않은 항목에만 적용한다 (고정 항목은 지우기 전까지 남음).
+/// - 개수·기간 제한은 고정하지 않은 항목에만 적용한다 (고정 항목은 지우기 전까지 남음).
+/// - 폴더는 0700, 파일은 0600 이고 Time Machine 백업에서 뺀다.
 @MainActor
 public final class ClipboardHistory: ObservableObject {
     @Published public private(set) var items: [ClipItem] = []
     public var limit: Int {
         didSet { if limit != oldValue { trim(); save() } }
     }
+    /// 이보다 오래된 (고정하지 않은) 항목은 지운다. nil = 기간 제한 없음.
+    public var maxAge: TimeInterval? {
+        didSet { if maxAge != oldValue { prune() } }
+    }
+    private var pruneTimer: Timer?
 
     public let directory: URL
     private var indexURL: URL { directory.appendingPathComponent("history.json") }
@@ -96,10 +103,36 @@ public final class ClipboardHistory: ObservableObject {
             .appendingPathComponent("Islet/Clipboard", isDirectory: true)
     }
 
-    public init(directory: URL? = nil, limit: Int = 100) {
+    public init(directory: URL? = nil, limit: Int = 100, maxAge: TimeInterval? = nil) {
         self.directory = directory ?? Self.defaultDirectory
         self.limit = limit
+        self.maxAge = maxAge
         load()
+    }
+
+    /// 기간 정리를 주기적으로 (기본 10분마다). 새 복사가 없어도 오래된 기록이 남지 않게.
+    public func startAutoPrune(interval: TimeInterval = 600) {
+        pruneTimer?.invalidate()
+        pruneTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.prune() }
+        }
+        prune()
+    }
+
+    public func stopAutoPrune() {
+        pruneTimer?.invalidate()
+        pruneTimer = nil
+    }
+
+    /// 기간이 지난 (고정하지 않은) 항목을 지운다.
+    public func prune(now: Date = Date()) {
+        guard let maxAge else { return }
+        let expired = items.filter { !$0.pinned && now.timeIntervalSince($0.date) > maxAge }
+        guard !expired.isEmpty else { return }
+        let ids = Set(expired.map(\.id))
+        items.removeAll { ids.contains($0.id) }
+        expired.compactMap(\.imageFile).forEach(removeImage)
+        save()
     }
 
     /// 고정 항목이 먼저, 그다음 최근 순.
@@ -134,8 +167,9 @@ public final class ClipboardHistory: ObservableObject {
         }
         let name = UUID().uuidString + ".png"
         do {
-            try fileManager.createDirectory(at: imagesDirectory, withIntermediateDirectories: true)
-            try png.write(to: imagesDirectory.appendingPathComponent(name), options: .atomic)
+            try PrivateStorage.prepareDirectory(directory, excludeFromBackup: true, base: directory.deletingLastPathComponent())
+            try PrivateStorage.prepareDirectory(imagesDirectory)
+            try PrivateStorage.write(png, to: imagesDirectory.appendingPathComponent(name))
         } catch {
             return nil
         }
@@ -198,7 +232,12 @@ public final class ClipboardHistory: ObservableObject {
             guard item.kind == .image, let file = item.imageFile else { return true }
             return fileManager.fileExists(atPath: imagesDirectory.appendingPathComponent(file).path)
         }
+        // 예전 버전이 0755/0644 로 만든 기록도 본인만 읽게 고치고 백업에서 뺀다.
+        try? PrivateStorage.prepareDirectory(directory, excludeFromBackup: true, base: directory.deletingLastPathComponent())
+        PrivateStorage.restrictFile(indexURL)
+        PrivateStorage.restrictFiles(in: imagesDirectory)
         trim()
+        prune()
     }
 
     private func scheduleSave() {
@@ -213,12 +252,11 @@ public final class ClipboardHistory: ObservableObject {
         saveWork?.cancel()
         saveWork = nil
         do {
-            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-            try JSONEncoder().encode(items).write(to: indexURL, options: .atomic)
-            // 기록은 본인만 읽을 수 있게.
-            try? fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+            // 기록은 본인만 읽을 수 있게 (폴더 0700 · 파일 0600, 백업 제외).
+            try PrivateStorage.prepareDirectory(directory, excludeFromBackup: true, base: directory.deletingLastPathComponent())
+            try PrivateStorage.write(try JSONEncoder().encode(items), to: indexURL)
         } catch {
-            NSLog("[Islet.Clipboard] 저장 실패: \(error.localizedDescription)")
+            IsletLog.clipboard.error("저장 실패: \(error.localizedDescription, privacy: .public)")
         }
     }
 }
@@ -244,5 +282,50 @@ public enum ClipboardPrivacy {
         if types.contains(where: concealedTypes.contains) { return false }
         if let source = sourceBundleID, excludedApps.contains(source) { return false }
         return true
+    }
+
+    /// 비밀번호·API 키처럼 보이는 글인지 (추측 — '비밀번호처럼 보이는 글 건너뛰기' 옵션용).
+    ///
+    /// 맞다고 보는 것:
+    /// - 개인키 블록(`-----BEGIN … PRIVATE KEY-----`)
+    /// - 흔한 토큰 접두어(`sk-`, `ghp_`, `github_pat_`, `xoxb-`, `AKIA` 등)로 시작하는 한 단어
+    /// - 공백 없는 8~128자 한 단어 중, 소문자·대문자·숫자·기호 가운데 세 종류 이상이 섞인 것
+    /// - 공백 없는 24자 이상 한 단어 중, 글자와 숫자가 섞인 것 (키·토큰)
+    /// 주소(://), 경로(/ ~), 이메일, 숫자만 있는 것(전화번호 등)은 제외한다.
+    public static func looksLikeSecret(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.contains("-----BEGIN"), t.contains("PRIVATE KEY") { return true }
+        guard (8...128).contains(t.count), !t.contains(where: { $0.isWhitespace }) else { return false }
+        let lower = t.lowercased()
+        if secretPrefixes.contains(where: { lower.hasPrefix($0) }) { return true }
+        if t.contains("://") || t.hasPrefix("/") || t.hasPrefix("~") || t.hasPrefix("www.") { return false }
+        if isEmail(t) || looksLikeFileOrDomainName(t) { return false }
+        let hasLower = t.contains(where: { $0.isLowercase })
+        let hasUpper = t.contains(where: { $0.isUppercase })
+        let hasDigit = t.contains(where: { $0.isNumber })
+        let hasSymbol = t.contains(where: { !$0.isLetter && !$0.isNumber })
+        guard hasLower || hasUpper else { return false } // 숫자·기호만: 전화번호·금액 등
+        // 한글 등 대소문자가 없는 글자로 된 낱말은 비밀번호로 보지 않는다.
+        guard t.allSatisfy({ $0.isASCII }) else { return false }
+        let kinds = [hasLower, hasUpper, hasDigit, hasSymbol].filter { $0 }.count
+        // 숫자가 들어간 세 종류 이상 (README.md 처럼 숫자 없는 이름은 제외).
+        if kinds >= 3, hasDigit { return true }
+        if t.count >= 24, hasDigit, hasLower || hasUpper { return true }
+        return false
+    }
+
+    static let secretPrefixes = ["sk-", "sk_live_", "sk_test_", "ghp_", "gho_", "ghs_", "github_pat_", "glpat-", "xoxb-", "xoxp-", "akia", "aiza"]
+
+    /// `Report2026.pdf`, `example.com` 처럼 이름.확장자 꼴 (이름엔 글자·숫자·_- 만).
+    private static func looksLikeFileOrDomainName(_ t: String) -> Bool {
+        guard let dot = t.lastIndex(of: "."), dot != t.startIndex else { return false }
+        let name = t[..<dot], ext = t[t.index(after: dot)...]
+        return (2...5).contains(ext.count) && ext.allSatisfy(\.isLetter)
+            && name.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" || $0 == "." }
+    }
+
+    private static func isEmail(_ t: String) -> Bool {
+        let parts = t.split(separator: "@", omittingEmptySubsequences: false)
+        return parts.count == 2 && !parts[0].isEmpty && parts[1].contains(".") && !parts[1].hasPrefix(".")
     }
 }

@@ -2,12 +2,14 @@ import Foundation
 
 /// 첫 실행 안내의 단계와 진행 (순수 로직 — 테스트 대상).
 ///
-/// 환영 → 기능 소개 몇 장 → 권한 하나씩(손쉬운 사용 · 입력 모니터링 · 화면 기록 · 블루투스) → 완료.
+/// 환영 → 기능 소개 몇 장 → 기록 선택(클립보드 기록 켜기, 기본 꺼짐) → 권한 하나씩(손쉬운 사용 · 입력 모니터링 · 화면 기록 · 블루투스) → 완료.
 public struct OnboardingFlow: Equatable, Sendable {
     public enum Step: Hashable, Sendable {
         case welcome
         /// 기능 소개 (0부터).
         case feature(Int)
+        /// 기록을 남기는 기능(클립보드 기록)을 켤지 직접 고른다.
+        case recordingChoice
         case permission(Permission)
         case done
     }
@@ -19,7 +21,7 @@ public struct OnboardingFlow: Equatable, Sendable {
     public private(set) var index = 0
 
     public init(featureCount: Int, permissions: [Permission] = OnboardingFlow.permissions) {
-        steps = [.welcome] + (0..<featureCount).map(Step.feature) + permissions.map(Step.permission) + [.done]
+        steps = [.welcome] + (0..<featureCount).map(Step.feature) + [.recordingChoice] + permissions.map(Step.permission) + [.done]
     }
 
     public var step: Step { steps[index] }

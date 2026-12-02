@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import IsletCore
 
 /// 보관할 때 원본을 어떻게 다룰지. 어느 쪽이든 원본을 옮기지 않는다.
 public enum ShelfStorageMode: String, Codable, CaseIterable, Sendable {
@@ -70,10 +71,12 @@ public final class ShelfStore: ObservableObject {
                 let folder = filesDirectory.appendingPathComponent(id.uuidString, isDirectory: true)
                 let destination = folder.appendingPathComponent(source.lastPathComponent)
                 do {
-                    try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+                    try PrivateStorage.prepareDirectory(directory, base: directory.deletingLastPathComponent())
+                    try PrivateStorage.prepareDirectory(filesDirectory)
+                    try PrivateStorage.prepareDirectory(folder)
                     try fileManager.copyItem(at: source, to: destination)
                 } catch {
-                    NSLog("[Islet.Shelf] 복사 실패: \(error.localizedDescription)")
+                    IsletLog.shelf.error("복사 실패: \(error.localizedDescription, privacy: .public)")
                     try? fileManager.removeItem(at: folder)
                     continue
                 }
@@ -134,16 +137,20 @@ public final class ShelfStore: ObservableObject {
         guard let data = try? Data(contentsOf: indexURL),
               let stored = try? JSONDecoder().decode([Item].self, from: data) else { return }
         items = stored
+        // 예전 버전이 0755/0644 로 만든 보관함도 본인만 읽게 (복사본 파일 자체의 권한은 원본 그대로 둔다).
+        try? PrivateStorage.prepareDirectory(directory, base: directory.deletingLastPathComponent())
+        try? PrivateStorage.prepareDirectory(filesDirectory)
+        PrivateStorage.restrictFile(indexURL)
         refresh()
     }
 
     private func save() {
         do {
-            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-            let data = try JSONEncoder().encode(items)
-            try data.write(to: indexURL, options: .atomic)
+            // 보관함 목록·복사본 폴더는 본인만 읽게 (0700 · 0600). 사용자 파일의 복사본이라 백업에서는 빼지 않는다.
+            try PrivateStorage.prepareDirectory(directory, base: directory.deletingLastPathComponent())
+            try PrivateStorage.write(try JSONEncoder().encode(items), to: indexURL)
         } catch {
-            NSLog("[Islet.Shelf] 저장 실패: \(error.localizedDescription)")
+            IsletLog.shelf.error("저장 실패: \(error.localizedDescription, privacy: .public)")
         }
     }
 }

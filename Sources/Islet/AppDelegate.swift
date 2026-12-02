@@ -58,7 +58,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var menuBar: MenuBarController!
     private lazy var settingsWindow = SettingsWindowController(features: features)
-    private lazy var onboarding = OnboardingWindowController(openSettings: { [weak self] in self?.showSettings(page: "general") })
+    private lazy var onboarding = OnboardingWindowController(
+        clipboardRecording: .init(get: { [unowned self] in self.clipboard.settings.values.enabled },
+                                  set: { [unowned self] in self.clipboard.settings.values.enabled = $0 }),
+        openSettings: { [weak self] in self?.showSettings(page: "general") })
     private let tools = QuickTools.shared
     private lazy var updater = AppUpdater(controls: general.updates)
     private var cancellables: Set<AnyCancellable> = []
@@ -199,9 +202,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Snapshot.render(SettingsRootView(features: features, router: router), size: CGSize(width: 880, height: 600),
                             name: "settings-\(page)", to: dir)
         }
-        // 첫 실행 안내: 환영 · 기능 소개 · 권한 · 완료.
+        // 첫 실행 안내: 환영 · 기능 소개 · 기록 선택 · 권한 · 완료.
         let onboardingModel = OnboardingModel()
-        for (name, steps) in [("welcome", 0), ("feature", 1), ("permission", 4), ("done", onboardingModel.flow.steps.count - 1)] {
+        for (name, steps) in [("welcome", 0), ("feature", 1), ("recording", 4), ("permission", 5), ("done", onboardingModel.flow.steps.count - 1)] {
             onboardingModel.restart()
             for _ in 0..<steps { onboardingModel.flow.next() }
             Snapshot.render(OnboardingView(model: onboardingModel), size: OnboardingView.size, name: "onboarding-\(name)", to: dir)

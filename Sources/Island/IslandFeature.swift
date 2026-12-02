@@ -47,6 +47,7 @@ public final class IslandFeature: IsletFeature {
 
     public func start() {
         manager.start()
+        inbox.startAutoPrune()
         manager.onOpenApp = { [weak self] bid in self?.openNotificationApp(bid) }
         inbox.onDismissNative = { [weak self] item in
             guard let self, let id = item.bannerID else { return false }
@@ -112,6 +113,7 @@ public final class IslandFeature: IsletFeature {
 
     public func stop() {
         mirror.stop()
+        inbox.stopAutoPrune()
         screenshots.stop()
         permissionTimer?.invalidate(); permissionTimer = nil
         manager.stop()

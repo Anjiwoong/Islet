@@ -10,9 +10,9 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
     private let model: OnboardingModel
     private var observing = false
 
-    init(state: OnboardingState? = nil, openSettings: @escaping () -> Void) {
+    init(state: OnboardingState? = nil, clipboardRecording: OnboardingModel.Choice = .init(), openSettings: @escaping () -> Void) {
         self.state = state ?? OnboardingState()
-        model = OnboardingModel()
+        model = OnboardingModel(clipboardRecording: clipboardRecording)
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: OnboardingView.size.width, height: OnboardingView.size.height),
             styleMask: [.titled, .closable, .fullSizeContentView],
@@ -66,11 +66,30 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
 
 @MainActor
 final class OnboardingModel: ObservableObject {
+    /// 안내에서 켜고 끄는 설정 하나 (읽기·쓰기).
+    struct Choice {
+        var get: () -> Bool = { false }
+        var set: (Bool) -> Void = { _ in }
+    }
+
     @Published var flow = OnboardingFlow(featureCount: OnboardingContent.features.count)
+    /// 클립보드 기록 (기본 꺼짐 — 여기서 직접 켠다).
+    @Published var clipboardRecording: Bool {
+        didSet { if clipboardRecording != oldValue { clipboardChoice.set(clipboardRecording) } }
+    }
+    private let clipboardChoice: Choice
     var onFinish: () -> Void = {}
     var onOpenSettings: () -> Void = {}
 
-    func restart() { flow = OnboardingFlow(featureCount: OnboardingContent.features.count) }
+    init(clipboardRecording: Choice = .init()) {
+        clipboardChoice = clipboardRecording
+        self.clipboardRecording = clipboardRecording.get()
+    }
+
+    func restart() {
+        flow = OnboardingFlow(featureCount: OnboardingContent.features.count)
+        clipboardRecording = clipboardChoice.get()
+    }
 }
 
 /// 안내 문구.
@@ -98,7 +117,7 @@ enum OnboardingContent {
                          ("trash", "앱과 남은 설정 파일까지 함께 삭제")]),
         Feature(symbol: "bolt.fill", tint: .orange, title: "손이 가는 작은 도구",
                 summary: "메뉴바 아이콘을 누르면 자주 쓰는 도구가 패널로 열립니다.",
-                points: [("doc.on.clipboard", "복사한 글·이미지·파일 기록 — ⇧⌘V 로 찾아 붙여넣기"),
+                points: [("doc.on.clipboard", "복사한 글·이미지·파일 기록 — ⇧⌘V 로 찾아 붙여넣기 (직접 켤 때만)"),
                          ("cup.and.saucer", "정한 시간 동안 잠자기 방지"),
                          ("keyboard", "키보드를 잠시 잠그고 닦는 키보드 청소"),
                          ("lock.shield", "모든 기록은 이 Mac 에만 저장")]),
@@ -218,6 +237,7 @@ struct OnboardingView: View {
         switch step {
         case .welcome: welcome
         case .feature(let i): featurePage(OnboardingContent.features[i])
+        case .recordingChoice: recordingChoicePage
         case .permission(let p): permissionPage(p)
         case .done: done
         }
@@ -268,6 +288,36 @@ struct OnboardingView: View {
                 }
             }
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// 기록을 남기는 기능은 기본으로 꺼 두고 여기서 직접 켠다.
+    private var recordingChoicePage: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 14) {
+                SettingsIcon(symbol: "doc.on.clipboard", tint: .blue, size: 52)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("클립보드 기록을 켤까요?").font(.system(size: 22, weight: .bold))
+                    Text("켜 두면 복사한 글·이미지·파일을 기록해 두고 ⇧⌘V 로 다시 붙여넣을 수 있습니다.")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Toggle(isOn: $model.clipboardRecording) {
+                Text("클립보드 기록 사용").font(.headline)
+            }
+            .toggleStyle(.switch)
+            .padding(14)
+            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            VStack(alignment: .leading, spacing: 8) {
+                Label("기록은 이 Mac 에만, 본인만 읽을 수 있게 저장되고 7일이 지나면 지워집니다 (설정에서 바꿀 수 있음).", systemImage: "lock.shield")
+                Label("비밀번호 관리자가 '기록하지 말 것'으로 표시한 복사와 비밀번호처럼 보이는 글은 건너뜁니다.", systemImage: "eye.slash")
+                Label("나중에 설정 › 클립보드 기록에서 언제든 켜고 끌 수 있습니다.", systemImage: "gearshape")
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

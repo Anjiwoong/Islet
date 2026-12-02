@@ -72,6 +72,27 @@ final class NotificationInboxTests: XCTestCase {
         XCTAssertEqual(second.items.last?.bannerID, "X")
     }
 
+    func testInboxFileIsPrivateAndExcludedFromBackup() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("islet-inbox-\(UUID().uuidString)")
+        let url = folder.appendingPathComponent("inbox.json")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let inbox = NotificationInbox(fileURL: url)
+        inbox.add(item("a", "인증 코드 123456"))
+        let fm = FileManager.default
+        XCTAssertEqual(try fm.attributesOfItem(atPath: folder.path)[.posixPermissions] as? Int, 0o700)
+        XCTAssertEqual(try fm.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int, 0o600)
+        XCTAssertEqual(try folder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+    }
+
+    func testPruneWithoutNewArrivals() {
+        let inbox = NotificationInbox(retention: .init(maxCount: 50, maxAge: 3600))
+        inbox.add(item("a", "곧 만료", ago: 3000))
+        XCTAssertEqual(inbox.items.count, 1)
+        // 새 알림이 오지 않아도 정리 타이머가 부르는 prune 으로 지워진다.
+        inbox.prune(now: Date().addingTimeInterval(1000))
+        XCTAssertTrue(inbox.items.isEmpty)
+    }
+
     func testCloseActionParsing() {
         let actions = ["AXPress", "Name:세부사항 보기\nTarget:0x0\nSelector:(null)", "Name:닫기\nTarget:0x0\nSelector:(null)"]
         XCTAssertEqual(NotificationMirror.closeAction(in: actions), actions[2])

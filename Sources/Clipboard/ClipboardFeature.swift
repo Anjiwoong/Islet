@@ -20,7 +20,7 @@ public final class ClipboardFeature: IsletFeature, ObservableObject {
     public init(settings: ClipboardSettings? = nil, history: ClipboardHistory? = nil) {
         let settings = settings ?? ClipboardSettings()
         self.settings = settings
-        self.history = history ?? ClipboardHistory(limit: settings.values.limit)
+        self.history = history ?? ClipboardHistory(limit: settings.values.limit, maxAge: settings.values.maxAge)
     }
 
     /// ↩ 로 바로 붙여넣으려면 ⌘V 키 입력을 보내야 하므로 손쉬운 사용 권한이 필요하다 (없으면 복사만).
@@ -29,11 +29,13 @@ public final class ClipboardFeature: IsletFeature, ObservableObject {
     public func start() {
         started = true
         settings.onChange = { [weak self] in self?.apply() }
+        history.startAutoPrune()
         apply()
     }
 
     public func stop() {
         started = false
+        history.stopAutoPrune()
         monitor.stop()
         popup.close()
         unregisterHotKey()
@@ -55,6 +57,7 @@ public final class ClipboardFeature: IsletFeature, ObservableObject {
 
     private func apply() {
         history.limit = settings.values.limit
+        history.maxAge = settings.values.maxAge
         if settings.values.enabled { monitor.start() } else { monitor.stop(); popup.close() }
         registerHotKey()
     }
@@ -103,6 +106,11 @@ struct ClipboardSettingsView: View {
                     Picker("최근 기록 개수", selection: $settings.values.limit) {
                         ForEach(ClipboardSettings.limitChoices, id: \.self) { Text("\($0)개").tag($0) }
                     }
+                    Picker("보관 기간", selection: $settings.values.retentionDays) {
+                        ForEach(ClipboardSettings.retentionChoices, id: \.self) { days in
+                            Text(days == 0 ? "제한 없음" : (days == 1 ? "하루" : "\(days)일")).tag(days)
+                        }
+                    }
                     Toggle("이미지도 기록", isOn: $settings.values.recordImages)
                     Button("기록 열기") { feature.showPopup() }
                 }
@@ -114,6 +122,11 @@ struct ClipboardSettingsView: View {
             Section {
                 Label("비밀번호 관리자 등이 '기록하지 말 것'으로 표시한 복사는 자동으로 건너뜁니다.", systemImage: "lock.shield")
                     .font(.callout)
+                Toggle(isOn: $settings.values.skipSecrets) {
+                    Text("비밀번호처럼 보이는 글 건너뛰기")
+                    Text("공백 없이 대소문자·숫자·기호가 섞인 글, 개인키, 흔한 API 키 형식은 기록하지 않습니다. 브라우저 안에서 복사한 비밀번호처럼 '기록하지 말 것' 표시가 없는 경우를 위한 추측입니다.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 LabeledContent("기록하지 않을 앱") {
                     Button("앱 추가…") {
                         for url in AppBundle.chooseApplications(prompt: "제외") {
@@ -155,7 +168,7 @@ struct ClipboardSettingsView: View {
             } header: {
                 Text("기록")
             } footer: {
-                Text("기록은 이 Mac 에만 저장되며 어디로도 보내지 않습니다: \(history.directory.path)")
+                Text("기록은 이 Mac 에만, 본인만 읽을 수 있게 저장되며 어디로도 보내지 않습니다 (Time Machine 백업에서도 뺌): \(history.directory.path)")
                     .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             }
         }

@@ -6,7 +6,7 @@ final class OnboardingTests: XCTestCase {
     func testStepsOrder() {
         let flow = OnboardingFlow(featureCount: 3)
         XCTAssertEqual(flow.steps, [
-            .welcome, .feature(0), .feature(1), .feature(2),
+            .welcome, .feature(0), .feature(1), .feature(2), .recordingChoice,
             .permission(.accessibility), .permission(.inputMonitoring), .permission(.screenRecording), .permission(.bluetooth),
             .done,
         ])
@@ -19,6 +19,8 @@ final class OnboardingTests: XCTestCase {
         flow.back()
         XCTAssertEqual(flow.step, .welcome)
         flow.next(); flow.next()
+        XCTAssertEqual(flow.step, .recordingChoice)
+        flow.next()
         XCTAssertEqual(flow.step, .permission(.accessibility))
         XCTAssertEqual(flow.permissionPosition(of: .accessibility)?.index, 1)
         XCTAssertEqual(flow.permissionPosition(of: .bluetooth)?.index, 4)

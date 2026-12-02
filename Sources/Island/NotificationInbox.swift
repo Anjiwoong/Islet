@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import IsletCore
 
 /// 알림을 보낸 앱을 직접 열었을 때 목록에서 어떻게 할지.
 public enum NotificationSeenBehavior: String, Codable, CaseIterable, Sendable {
@@ -116,6 +117,7 @@ public final class NotificationInbox: ObservableObject {
     public var onOpen: ((Item) -> Void)?
 
     private let fileURL: URL?
+    private var pruneTimer: Timer?
 
     /// - Parameter fileURL: nil 이면 저장하지 않는다 (테스트·미리보기).
     public init(fileURL: URL? = nil, retention: Retention = .standard) {
@@ -124,8 +126,26 @@ public final class NotificationInbox: ObservableObject {
         if let fileURL, let data = try? Data(contentsOf: fileURL),
            let stored = try? JSONDecoder().decode([Item].self, from: data) {
             items = stored.sorted { $0.date > $1.date }
+            // 예전 버전이 0755/0644 로 만든 목록도 본인만 읽게 고치고 백업에서 뺀다.
+            try? PrivateStorage.prepareDirectory(fileURL.deletingLastPathComponent(), excludeFromBackup: true,
+                                                 base: fileURL.deletingLastPathComponent().deletingLastPathComponent())
+            PrivateStorage.restrictFile(fileURL)
             prune()
         }
+    }
+
+    /// 보관 기간 정리를 주기적으로 (기본 10분마다). 새 알림이 오지 않아도 기간이 지난 알림이 남지 않게.
+    public func startAutoPrune(interval: TimeInterval = 600) {
+        pruneTimer?.invalidate()
+        pruneTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.prune() }
+        }
+        prune()
+    }
+
+    public func stopAutoPrune() {
+        pruneTimer?.invalidate()
+        pruneTimer = nil
     }
 
     /// 기본 저장 위치: ~/Library/Application Support/Islet/Notifications/inbox.json
@@ -273,10 +293,12 @@ public final class NotificationInbox: ObservableObject {
     private func save() {
         guard let fileURL else { return }
         do {
-            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(items).write(to: fileURL, options: .atomic)
+            // 알림 본문이 들어 있으므로 본인만 읽게 (폴더 0700 · 파일 0600, 백업 제외).
+            let folder = fileURL.deletingLastPathComponent()
+            try PrivateStorage.prepareDirectory(folder, excludeFromBackup: true, base: folder.deletingLastPathComponent())
+            try PrivateStorage.write(try JSONEncoder().encode(items), to: fileURL)
         } catch {
-            NSLog("[Islet.Notifications] 알림 목록 저장 실패: \(error.localizedDescription)")
+            IsletLog.notifications.error("알림 목록 저장 실패: \(error.localizedDescription, privacy: .public)")
         }
     }
 }

@@ -7,9 +7,14 @@ import IsletCore
 @MainActor
 public final class ClipboardSettings: ObservableObject {
     public struct Values: Codable, Equatable, Sendable {
-        public var enabled = true
+        /// 기본 꺼짐: 첫 실행 안내나 설정에서 직접 켠다.
+        public var enabled = false
         /// 최근 몇 개까지 (고정 항목 제외).
         public var limit = 100
+        /// 며칠 지난 기록을 지울지 (고정 항목 제외). 0 = 기간 제한 없음.
+        public var retentionDays = ClipboardSettings.defaultRetentionDays
+        /// 비밀번호·키처럼 보이는 글은 기록하지 않기.
+        public var skipSecrets = true
         public var recordImages = true
         public var hotKey: KeyCombo? = ClipboardSettings.defaultHotKey
         /// 기록하지 않을 앱 (번들 ID).
@@ -20,17 +25,28 @@ public final class ClipboardSettings: ObservableObject {
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             let d = Values()
-            enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? d.enabled
+            // 1.1.0 까지 저장된 설정(retentionDays 없음)은 그때 기본값(켜짐·기간 제한 없음)으로 읽는다:
+            // 이미 쓰던 사람의 기록과 동작을 그대로 두기 위해서.
+            let legacy = !c.contains(.retentionDays)
+            enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? (legacy ? true : d.enabled)
             limit = try c.decodeIfPresent(Int.self, forKey: .limit) ?? d.limit
+            retentionDays = try c.decodeIfPresent(Int.self, forKey: .retentionDays) ?? (legacy ? 0 : d.retentionDays)
+            skipSecrets = try c.decodeIfPresent(Bool.self, forKey: .skipSecrets) ?? d.skipSecrets
             recordImages = try c.decodeIfPresent(Bool.self, forKey: .recordImages) ?? d.recordImages
             hotKey = c.contains(.hotKey) ? try c.decodeIfPresent(KeyCombo.self, forKey: .hotKey) : d.hotKey
             excludedApps = try c.decodeIfPresent([String].self, forKey: .excludedApps) ?? d.excludedApps
         }
+
+        /// 기간 제한 (초). nil = 없음.
+        public var maxAge: TimeInterval? { retentionDays > 0 ? TimeInterval(retentionDays) * 86_400 : nil }
     }
 
     /// 기본 단축키 ⌘⇧V.
     public nonisolated static let defaultHotKey = KeyCombo(keyCode: UInt32(kVK_ANSI_V), carbonModifiers: UInt32(cmdKey | shiftKey))
     public static let limitChoices = [20, 50, 100, 200, 500]
+    public nonisolated static let defaultRetentionDays = 7
+    /// 0 = 기간 제한 없음.
+    public static let retentionChoices = [1, 7, 30, 0]
 
     @Published public var values: Values {
         didSet {
@@ -42,9 +58,24 @@ public final class ClipboardSettings: ObservableObject {
     public var onChange: (() -> Void)?
     private let storage: CodableDefaults<Values>
 
-    public init(defaults: UserDefaults = .standard, key: String = "clipboard.settings") {
+    /// - Parameter legacyHistoryExists: 설정을 한 번도 바꾸지 않고 1.1.0 을 쓰던 사람(설정은 없고 기록 파일만 있음)인지.
+    ///   그런 사람은 예전 동작(켜짐·기간 제한 없음)을 그대로 이어 간다. 기본: 표준 UserDefaults 일 때만 실제 기록 파일을 확인.
+    public init(defaults: UserDefaults = .standard, key: String = "clipboard.settings", legacyHistoryExists: Bool? = nil) {
         storage = CodableDefaults(key: key, defaults: defaults)
-        values = storage.load() ?? Values()
+        if let stored = storage.load() {
+            values = stored
+        } else {
+            var fresh = Values()
+            let legacy = legacyHistoryExists ?? (defaults == .standard && FileManager.default.fileExists(
+                atPath: ClipboardHistory.defaultDirectory.appendingPathComponent("history.json").path))
+            if legacy {
+                fresh.enabled = true
+                fresh.retentionDays = 0
+            }
+            values = fresh
+        }
+        // 새 형식으로 한 번 저장해 둔다 (다음부터는 저장된 값만 본다).
+        storage.save(values)
     }
 }
 
@@ -88,7 +119,9 @@ final class ClipboardMonitor {
         let types = pasteboard.types?.map(\.rawValue) ?? []
         let source = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         guard ClipboardPrivacy.shouldRecord(types: types, sourceBundleID: source, excludedApps: Set(settings.values.excludedApps)) else { return }
-        if let item = readItem(source: source) { history.add(item) }
+        guard let item = readItem(source: source) else { return }
+        if settings.values.skipSecrets, item.kind == .text, let text = item.text, ClipboardPrivacy.looksLikeSecret(text) { return }
+        history.add(item)
     }
 
     private func readItem(source: String?) -> ClipItem? {
