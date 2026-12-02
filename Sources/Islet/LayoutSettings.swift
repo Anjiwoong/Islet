@@ -40,20 +40,8 @@ struct NotchLayoutView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                // 미리보기: 펼친 아일랜드 (도구 탭)
-                ZStack(alignment: .top) {
-                    LinearGradient(colors: [Color(nsColor: .controlAccentColor).opacity(0.3), Color(nsColor: .windowBackgroundColor)],
-                                   startPoint: .top, endPoint: .bottom)
-                    Rectangle().fill(.bar).frame(height: 32)
-                    preview()
-                        .allowsHitTesting(false)
-                }
-                .frame(height: 176)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.separator, lineWidth: 0.5))
-                .overlay(alignment: .bottomTrailing) {
-                    Text("미리보기 · 도구 탭").font(.caption2).foregroundStyle(.secondary).padding(8)
-                }
+                // 실시간 미리보기: 실제 아일랜드와 같은 뷰 (접힘 · 알림 날개 · 펼친 탭)
+                preview()
 
                 LayoutGroup(title: "펼친 아일랜드 탭",
                             footer: "켠 탭만 왼쪽부터 이 순서로 보입니다. 다른 앱 알림을 받으면 '알림' 탭이 끝에 붙습니다. 탭은 하나 이상 켜 두어야 합니다.") {
@@ -124,15 +112,8 @@ struct MenuBarLayoutView: View {
                 .padding(.leading, 20)
                 .padding(.vertical, 20)
             }
-            VStack(spacing: 6) {
-                preview()
-                    .allowsHitTesting(false)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.separator, lineWidth: 0.5))
-                    .scaleEffect(0.86, anchor: .top)
-                    .frame(width: 276)
-                Text("미리보기").font(.caption2).foregroundStyle(.secondary)
-            }
+            // 실시간 미리보기: 메뉴바 아이콘 아래로 열린 실제 패널 (같은 뷰).
+            MenuBarPanelPreview(panel: preview)
             .padding(.top, 20)
             .padding(.trailing, 20)
         }
@@ -220,5 +201,73 @@ struct RowLabel: View {
                 Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
         }
+    }
+}
+
+/// 메뉴바 한 조각 + 아이콘 아래로 열린 패널. 실제 패널 뷰를 그대로 줄여 그린다 (누르면 동작하지 않음).
+struct MenuBarPanelPreview: View {
+    let panel: () -> AnyView
+    static let scale: CGFloat = 0.82
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            HStack(spacing: 10) {
+                Spacer(minLength: 0)
+                Image(nsImage: StatusIcon.image(.normal))
+                    .renderingMode(.template)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Color.primary.opacity(0.15), in: RoundedRectangle(cornerRadius: 5))
+                Image(systemName: "wifi")
+                Image(systemName: "battery.75percent")
+                Text("오후 3:24")
+            }
+            .font(.system(size: 11.5))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 12)
+            .frame(height: 24)
+            .background(.bar)
+            ScaledToFit(scale: Self.scale) {
+                panel()
+                    .allowsHitTesting(false)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.separator, lineWidth: 0.5))
+                    .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
+            }
+            .padding(.trailing, 8)
+            Text("실시간 미리보기").font(.caption2).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 10).padding(.bottom, 6)
+        }
+        .frame(width: 320 * Self.scale + 30)
+        .background(LinearGradient(colors: [Color(nsColor: .controlAccentColor).opacity(0.28), Color(nsColor: .controlAccentColor).opacity(0.06)],
+                                   startPoint: .top, endPoint: .bottom))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.separator, lineWidth: 0.5))
+    }
+}
+
+/// 자식을 원래 크기로 그린 뒤 줄이고, 줄인 크기만큼만 자리를 차지한다 (scaleEffect 는 자리를 줄이지 않음).
+struct ScaledToFit<Content: View>: View {
+    let scale: CGFloat
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScaledLayout(scale: scale) {
+            content.fixedSize().scaleEffect(scale, anchor: .topLeading)
+        }
+    }
+}
+
+private struct ScaledLayout: Layout {
+    let scale: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let size = child.sizeThatFits(.unspecified)
+        return CGSize(width: size.width * scale, height: size.height * scale)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: .unspecified)
     }
 }

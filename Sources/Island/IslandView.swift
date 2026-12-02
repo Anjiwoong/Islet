@@ -14,6 +14,8 @@ final class IslandViewModel: ObservableObject {
     @Published var shelfEnabled = true
     /// 파일을 끌어 노치 위에 올려 둔 동안 true (드롭 영역 표시).
     @Published var isDropTargeted = false
+    /// 설정 미리보기: 탭 전환만 되고 타일·버튼은 동작하지 않는다.
+    var isPreview = false
     let nowPlaying: NowPlayingCenter
     let shelf: ShelfStore
     /// 탭 표시·순서 (설정 › 노치 구성).
@@ -291,6 +293,7 @@ struct IslandView: View {
             .padding(.top, 8)
             .padding(.bottom, 12)
             .transition(.opacity)
+            .allowsHitTesting(!model.isPreview)
         }
     }
 
