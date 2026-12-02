@@ -38,6 +38,9 @@ final class UpdaterTests: XCTestCase {
         let key = try XCTUnwrap(plist["SUPublicEDKey"] as? String)
         XCTAssertEqual(Data(base64Encoded: key)?.count, 32) // Ed25519 공개키
         XCTAssertNil(plist["SUPrivateEDKey"])
+        // EdDSA 를 압축 풀기 전에 확인하고(코드 서명만으로 키를 바꾸는 길을 막음), 피드도 서명된 것만 받는다.
+        XCTAssertEqual(plist["SUVerifyUpdateBeforeExtraction"] as? Bool, true)
+        XCTAssertEqual(plist["SURequireSignedFeed"] as? Bool, true)
     }
 
     func testFeedOverrideOnlyAcceptsLocalhost() {

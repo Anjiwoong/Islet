@@ -89,6 +89,9 @@ LENGTH="$(sed -n 's/.*length="\([^"]*\)".*/\1/p' <<<"$SIGN_OUTPUT")"
 python3 "$ROOT/scripts/appcast.py" --appcast "$APPCAST" --version "$VERSION" --build "$BUILD" \
   --url "$DOWNLOAD_BASE/Islet.zip" --length "$LENGTH" --signature "$SIGNATURE" \
   --notes-url "https://github.com/$REPO/releases/tag/$TAG" ${NOTES:+--notes-file "$NOTES"}
+# appcast 자체도 EdDSA 로 서명한다 (Info.plist SURequireSignedFeed: 서명 없는·바뀐 피드는 앱이 거부).
+"$SPARKLE_BIN/sign_update" --account "$ACCOUNT" "$APPCAST" >/dev/null
+"$SPARKLE_BIN/sign_update" --account "$ACCOUNT" --verify "$APPCAST" >/dev/null || { echo "appcast 서명 확인 실패" >&2; exit 1; }
 
 if [ "$DRY_RUN" = 1 ]; then
   echo "dry-run 끝: $ZIP, $APPCAST (커밋·릴리스 안 함, Info.plist 버전은 원래대로)"
