@@ -41,7 +41,10 @@ public final class KeyboardCleanFeature: NSObject, IsletFeature, ObservableObjec
         return [item]
     }
 
-    @objc private func toggleFromMenu() {
+    @objc private func toggleFromMenu() { toggle() }
+
+    /// 켜져 있으면 해제, 아니면 시작 (실패하면 이유를 알림 창으로).
+    public func toggle() {
         if isActive { finish() } else { begin(showAlertOnFailure: true) }
     }
 

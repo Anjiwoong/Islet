@@ -1,4 +1,7 @@
 import AppKit
+import Carbon
+import Combine
+import SwiftUI
 import IsletCore
 import Launcher
 import InputSource
@@ -33,20 +36,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         island,
     ]
 
-    private var statusItem: NSStatusItem!
+    private var menuBar: MenuBarController!
     private lazy var settingsWindow = SettingsWindowController(features: features)
+    private let tools = QuickTools.shared
+    private var cancellables: Set<AnyCancellable> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // 메뉴바 상주 앱이므로 창이 없어도 시스템이 자동 종료(automatic/sudden termination)하지 않게 한다.
         ProcessInfo.processInfo.disableAutomaticTermination("Islet 은 메뉴바에 상주하는 앱입니다")
         ProcessInfo.processInfo.disableSuddenTermination()
         general.permissionUsage = Self.permissionUsage(features)
+        connectQuickTools()
         if let dir = Snapshot.directory {
             renderSnapshots(to: dir)
             NSApp.terminate(nil)
             return
         }
-        setUpStatusItem()
+        menuBar = MenuBarController(panel: makePanel(), shortMenu: { [weak self] in self?.makeShortMenu() ?? NSMenu() })
+        tools.onWillNavigate = { [weak self] in self?.menuBar.closePanel() }
+        updateStatusIcon()
+        NotificationCenter.default.addObserver(forName: IsletFeatureStatus.didChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateStatusIcon() }
+        }
         features.filter(\.isImplemented).forEach { $0.start() }
         NotificationCenter.default.addObserver(forName: IsletSettingsNavigation.openPage, object: nil, queue: .main) { [weak self] note in
             let page = note.userInfo?[IsletSettingsNavigation.pageKey] as? String
@@ -65,25 +76,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    private static let defaultSymbol = "capsule.portrait.fill"
-
-    private func setUpStatusItem() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        let menu = NSMenu()
-        menu.delegate = self
-        statusItem.menu = menu
-        updateStatusIcon()
-        NotificationCenter.default.addObserver(forName: IsletFeatureStatus.didChange, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.updateStatusIcon() }
-        }
+    private func makePanel() -> MenuBarPanel {
+        MenuBarPanel(tools: tools, nowPlaying: island.nowPlaying,
+                     requiredPermissions: features.flatMap(\.requiredPermissions))
     }
 
-    /// 상태를 알리는 기능(예: 잠자기 방지 켜짐)이 있으면 그 아이콘을, 없으면 기본 아이콘을 쓴다.
+    /// 상태를 알리는 기능(키보드 청소 > 잠자기 방지)이 켜져 있으면 그 아이콘, 아니면 기본 아이콘.
     private func updateStatusIcon() {
-        let symbol = features.lazy.compactMap(\.statusSymbol).first ?? Self.defaultSymbol
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Islet")
-        image?.isTemplate = true
-        statusItem.button?.image = image
+        let state: StatusIconState = keyboardClean.isActive ? .keyboardClean : keepAwake.controller.isActive ? .keepAwake : .normal
+        menuBar?.setIcon(state)
+    }
+
+    /// 오른쪽 클릭 메뉴: 짧게 (설정 · 로그인 시 자동 실행 · 종료).
+    private func makeShortMenu() -> NSMenu {
+        let menu = NSMenu()
+        let settings = NSMenuItem(title: "설정…", action: #selector(openSettings), keyEquivalent: ",")
+        settings.target = self
+        menu.addItem(settings)
+        general.makeMenuItems().forEach(menu.addItem)
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Islet 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        return menu
+    }
+
+    /// 메뉴바 패널·아일랜드 도구 탭이 쓰는 공용 모델에 각 기능의 상태와 동작을 연결한다.
+    private func connectQuickTools() {
+        let controller = keepAwake.controller
+        tools.onActivateKeepAwake = { controller.activate(for: $0) }
+        tools.onDeactivateKeepAwake = { controller.deactivate() }
+        controller.$isActive.combineLatest(controller.$endDate)
+            .sink { [tools] active, end in
+                tools.keepAwakeActive = active
+                tools.keepAwakeEndDate = end
+            }
+            .store(in: &cancellables)
+
+        tools.onToggleKeyboardClean = { [weak self] in
+            self?.menuBar?.closePanel()
+            self?.keyboardClean.toggle()
+        }
+        keyboardClean.$isActive.sink { [tools] in tools.keyboardCleanActive = $0 }.store(in: &cancellables)
+        keyboardClean.settings.$durationSeconds.sink { [tools] in tools.keyboardCleanSeconds = $0 }.store(in: &cancellables)
+
+        tools.onToggleInputSource = { [weak self] in
+            InputSourceCatalog.toggleKoreanEnglish()
+            self?.refreshInputSource()
+        }
+        refreshInputSource()
+        DistributedNotificationCenter.default().publisher(for: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String))
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshInputSource() }
+            .store(in: &cancellables)
+    }
+
+    private func refreshInputSource() {
+        guard let id = InputSourceCatalog.currentID() else { return }
+        let name = InputSourceCatalog.available().first { $0.id == id }?.name ?? id
+        tools.inputSourceLabel = InputSourceCatalog.shortLabel(id: id, name: name)
+        tools.inputSourceName = name
     }
 
     @objc func openSettings() {
@@ -104,6 +154,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Snapshot.render(SettingsRootView(features: features, router: router), size: CGSize(width: 880, height: 600),
                             name: "settings-\(page)", to: dir)
         }
+        // 메뉴바 패널: 잠자기 방지 2시간 켠 상태로.
+        tools.keepAwakeActive = true
+        tools.keepAwakeSelection = tools.keepAwakeDurations[2]
+        tools.keepAwakeEndDate = Date().addingTimeInterval(5050)
+        Snapshot.render(makePanel().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16)).fixedSize(),
+                        size: CGSize(width: 320, height: 380), name: "menubar-panel", to: dir, titled: false)
+        for state in [StatusIconState.normal, .keepAwake, .keyboardClean] {
+            let icon = Image(nsImage: StatusIcon.image(state)).resizable().frame(width: 72, height: 48)
+            Snapshot.render(icon.padding(8), size: CGSize(width: 88, height: 64), name: "statusicon-\(state)", to: dir, titled: false)
+        }
     }
 
     /// 권한 → 그 권한이 필요한 기능 이름 (+ 선택적으로 쓰는 곳).
@@ -114,23 +174,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         usage[.screenRecording, default: []].append("앱 스위처 창 미리보기 (선택)")
         return usage
-    }
-}
-
-extension AppDelegate: NSMenuDelegate {
-    /// 메뉴를 열 때마다 다시 구성한다 (기능별 항목의 상태가 바뀌므로).
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        menu.removeAllItems()
-        for feature in features where feature.isImplemented {
-            let items = feature.makeMenuItems()
-            guard !items.isEmpty else { continue }
-            items.forEach(menu.addItem)
-            menu.addItem(.separator())
-        }
-        let settings = NSMenuItem(title: "설정…", action: #selector(openSettings), keyEquivalent: ",")
-        settings.target = self
-        menu.addItem(settings)
-        menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Islet 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 }

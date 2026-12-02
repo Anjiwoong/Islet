@@ -17,7 +17,8 @@ enum Snapshot {
     /// `titled` 가 false 면 테두리 없는 투명 창 (메뉴바 패널·아일랜드용).
     static func render(_ view: some View, size: CGSize, name: String, to dir: URL, titled: Bool = true) {
         for (suffix, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            let style: NSWindow.StyleMask = titled ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView] : [.borderless]
+            // 테두리 없는 창은 화면 밖에서 캡처되지 않아, 제목 막대를 숨긴 투명한 일반 창을 쓴다.
+            let style: NSWindow.StyleMask = titled ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView] : [.titled, .fullSizeContentView]
             let window = NSWindow(contentRect: NSRect(origin: CGPoint(x: -20_000, y: -20_000), size: size),
                                   styleMask: style, backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: appearance)
@@ -27,6 +28,8 @@ enum Snapshot {
                 window.isOpaque = false
                 window.backgroundColor = .clear
                 window.hasShadow = false
+                window.titleVisibility = .hidden
+                [.closeButton, .miniaturizeButton, .zoomButton].forEach { window.standardWindowButton($0)?.isHidden = true }
             }
             window.contentView = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
             window.setFrameOrigin(CGPoint(x: -20_000, y: -20_000))

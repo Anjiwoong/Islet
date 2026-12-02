@@ -1,4 +1,5 @@
 import Foundation
+import IsletCore
 import IOKit.pwr_mgt
 
 /// IOPMAssertion(PreventUserIdleDisplaySleep) 으로 디스플레이·시스템 유휴 잠자기를 막는다.
@@ -71,9 +72,7 @@ public final class KeepAwakeController: ObservableObject {
 
     /// 남은 시간 "1:24:10" / "4:05" (끝났으면 "0:00").
     public static func formatRemaining(_ seconds: TimeInterval) -> String {
-        let total = max(0, Int(seconds.rounded(.up)))
-        let h = total / 3600, m = (total % 3600) / 60, s = total % 60
-        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+        QuickTools.formatRemaining(seconds)
     }
 
     /// 남은 시간 (켜져 있고 끝 시각이 있을 때만).

@@ -112,3 +112,32 @@ final class AppsPageTests: XCTestCase {
         XCTAssertEqual(KeepAwakeController.headline(isActive: false, endDate: nil, now: now), "꺼짐")
     }
 }
+
+@MainActor
+final class QuickToolsTests: XCTestCase {
+    func testKeepAwakeToggleUsesLastSelectionAndStatusText() {
+        let tools = QuickTools()
+        var activated: [TimeInterval?] = []
+        var deactivated = 0
+        tools.onActivateKeepAwake = { activated.append($0) }
+        tools.onDeactivateKeepAwake = { deactivated += 1 }
+
+        tools.toggleKeepAwake()                       // 선택 없음 → 무기한
+        XCTAssertEqual(activated.count, 1)
+        XCTAssertNil(activated[0] ?? nil)
+        tools.activateKeepAwake(tools.keepAwakeDurations[0])
+        XCTAssertEqual(activated.last ?? nil, 30 * 60)
+        tools.keepAwakeActive = true
+        tools.toggleKeepAwake()
+        XCTAssertEqual(deactivated, 1)
+
+        let now = Date()
+        tools.keepAwakeEndDate = now.addingTimeInterval(90)
+        XCTAssertEqual(tools.keepAwakeStatus(at: now), "1:30 남음")
+        tools.keepAwakeEndDate = nil
+        XCTAssertEqual(tools.keepAwakeStatus(at: now), "무기한")
+        XCTAssertEqual(tools.keepAwakeShortRemaining(at: now), "∞")
+        tools.keepAwakeActive = false
+        XCTAssertEqual(tools.keepAwakeStatus(at: now), "꺼짐")
+    }
+}

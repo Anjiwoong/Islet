@@ -1,0 +1,360 @@
+import AppKit
+import SwiftUI
+import IsletCore
+import Island
+
+// MARK: - 메뉴바 아이콘 (템플릿 이미지)
+
+/// 메뉴바 아이콘 상태: 평소 / 잠자기 방지 켜짐 / 키보드 청소 중.
+enum StatusIconState: Equatable {
+    case normal, keepAwake, keyboardClean
+
+    var accessibilityLabel: String {
+        switch self {
+        case .normal: "Islet"
+        case .keepAwake: "Islet — 잠자기 방지 켜짐"
+        case .keyboardClean: "Islet — 키보드 청소 중"
+        }
+    }
+}
+
+enum StatusIcon {
+    /// 캡슐(아일랜드) + 오른쪽 점(작은 섬). 잠자기 방지는 채운 캡슐에서 컵 모양을 뺀 것, 청소 중은 점선 캡슐.
+    static func image(_ state: StatusIconState) -> NSImage {
+        let size = NSSize(width: 24, height: 16)
+        let image = NSImage(size: size, flipped: false) { _ in
+            let capsule = NSRect(x: 1.5, y: 3.75, width: 21, height: 8.5)
+            let path = NSBezierPath(roundedRect: capsule, xRadius: capsule.height / 2, yRadius: capsule.height / 2)
+            NSColor.black.set()
+            switch state {
+            case .normal, .keyboardClean:
+                path.lineWidth = 1.5
+                if state == .keyboardClean { path.setLineDash([2.6, 1.8], count: 2, phase: 0) }
+                path.stroke()
+                NSBezierPath(ovalIn: NSRect(x: 15.6, y: 6.2, width: 3.6, height: 3.6)).fill()
+            case .keepAwake:
+                let filled = NSBezierPath(roundedRect: capsule.insetBy(dx: -0.5, dy: -0.75), xRadius: 5, yRadius: 5)
+                filled.fill()
+                if let cup = NSImage(systemSymbolName: "cup.and.saucer.fill", accessibilityDescription: nil)?
+                    .withSymbolConfiguration(.init(pointSize: 8, weight: .bold)) {
+                    let cupSize = cup.size
+                    let rect = NSRect(x: 12 - cupSize.width / 2, y: 8 - cupSize.height / 2, width: cupSize.width, height: cupSize.height)
+                    cup.draw(in: rect, from: .zero, operation: .destinationOut, fraction: 1)
+                }
+            }
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = state.accessibilityLabel
+        return image
+    }
+}
+
+// MARK: - 메뉴바 컨트롤러
+
+/// 메뉴바 아이콘: 왼쪽 클릭 → 컨트롤 센터형 패널, 오른쪽(또는 ⌃·⌥) 클릭 → 짧은 메뉴.
+@MainActor
+final class MenuBarController: NSObject, NSPopoverDelegate {
+    private let statusItem = NSStatusBar.system.statusItem(withLength: 26)
+    private let popover = NSPopover()
+    private let shortMenu: () -> NSMenu
+    private var observingPermissions = false
+
+    init(panel: some View, shortMenu: @escaping () -> NSMenu) {
+        self.shortMenu = shortMenu
+        super.init()
+        popover.behavior = .transient
+        popover.animates = true
+        popover.contentViewController = NSHostingController(rootView: panel)
+        popover.delegate = self
+        if let button = statusItem.button {
+            button.target = self
+            button.action = #selector(clicked(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+        setIcon(.normal)
+    }
+
+    func setIcon(_ state: StatusIconState) {
+        statusItem.button?.image = StatusIcon.image(state)
+        statusItem.button?.setAccessibilityLabel(state.accessibilityLabel)
+    }
+
+    func closePanel() {
+        popover.performClose(nil)
+    }
+
+    @objc private func clicked(_ sender: NSStatusBarButton) {
+        let event = NSApp.currentEvent
+        let wantsMenu = event?.type == .rightMouseUp
+            || event?.modifierFlags.contains(.control) == true
+            || event?.modifierFlags.contains(.option) == true
+        if wantsMenu {
+            popover.performClose(nil)
+            let menu = shortMenu()
+            statusItem.menu = menu
+            sender.performClick(nil)   // 메뉴를 연다 (닫히면 돌아옴)
+            statusItem.menu = nil
+            return
+        }
+        if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            NSApp.activate()
+            popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+            popover.contentViewController?.view.window?.makeKey()
+        }
+    }
+
+    func popoverWillShow(_ notification: Notification) {
+        guard !observingPermissions else { return }
+        observingPermissions = true
+        PermissionMonitor.shared.beginObserving()
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        guard observingPermissions else { return }
+        observingPermissions = false
+        PermissionMonitor.shared.endObserving()
+    }
+}
+
+// MARK: - 패널 (컨트롤 센터형)
+
+struct MenuBarPanel: View {
+    @ObservedObject var tools: QuickTools
+    @ObservedObject var nowPlaying: NowPlayingCenter
+    @ObservedObject private var permissions = PermissionMonitor.shared
+    /// 권한 → 그 권한이 꼭 필요한 기능 수 (빠진 권한 요약용).
+    let requiredPermissions: [Permission]
+
+    var body: some View {
+        VStack(spacing: 8) {
+            header
+            keepAwakeTile
+            HStack(spacing: 8) {
+                keyboardCleanTile
+                inputSourceTile
+            }
+            HStack(spacing: 8) {
+                smallTile("앱 삭제", symbol: "trash", tint: .red) { tools.openSettings(page: "uninstaller") }
+                smallTile("앱별 설정", symbol: "square.grid.2x2", tint: .blue) { tools.openSettings(page: "apps") }
+            }
+            if let info = nowPlaying.info {
+                nowPlayingTile(info)
+            }
+            Divider().padding(.top, 2)
+            VStack(spacing: 0) {
+                MenuRow(title: "설정…", symbol: "gearshape", shortcut: "⌘,") { tools.openSettings() }
+                MenuRow(title: "Islet 종료", symbol: "power", shortcut: "⌘Q") { NSApp.terminate(nil) }
+            }
+        }
+        .padding(12)
+        .frame(width: 320)
+        .background {
+            // 패널 안에서 ⌘, / ⌘Q 도 동작하게.
+            Group {
+                Button("") { tools.openSettings() }.keyboardShortcut(",", modifiers: .command)
+                Button("") { NSApp.terminate(nil) }.keyboardShortcut("q", modifiers: .command)
+            }
+            .opacity(0)
+        }
+    }
+
+    private var header: some View {
+        let missing = permissions.missing(requiredPermissions)
+        return HStack {
+            Text("Islet").font(.headline)
+            Spacer()
+            if missing.isEmpty {
+                Label("권한 모두 허용됨", systemImage: "checkmark.circle.fill")
+                    .font(.caption).foregroundStyle(.green)
+            } else {
+                Button {
+                    tools.openSettings(page: "general")
+                } label: {
+                    Label("권한 \(missing.count)개 필요", systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+                .buttonStyle(.plain)
+                .help(missing.map(\.title).joined(separator: ", "))
+            }
+        }
+        .padding(.horizontal, 4)
+        .padding(.bottom, 2)
+    }
+
+    private var keepAwakeTile: some View {
+        Tile {
+            VStack(spacing: 9) {
+                HStack(spacing: 10) {
+                    CircleIcon(symbol: tools.keepAwakeActive ? "cup.and.saucer.fill" : "cup.and.saucer",
+                               tint: tools.keepAwakeActive ? .orange : nil)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("잠자기 방지").font(.system(size: 13, weight: .semibold))
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            Text(tools.keepAwakeActive ? "켜짐 · \(tools.keepAwakeStatus(at: context.date))" : "꺼짐")
+                                .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    Toggle("", isOn: Binding(get: { tools.keepAwakeActive }, set: { _ in tools.toggleKeepAwake() }))
+                        .toggleStyle(.switch).labelsHidden().controlSize(.small)
+                }
+                HStack(spacing: 5) {
+                    ForEach(tools.keepAwakeDurations) { duration in
+                        let selected = tools.keepAwakeActive && tools.keepAwakeSelection == duration
+                        Button { tools.activateKeepAwake(duration) } label: {
+                            Text(duration.title)
+                                .font(.system(size: 11.5, weight: selected ? .semibold : .regular))
+                                .frame(maxWidth: .infinity).padding(.vertical, 4)
+                                .foregroundStyle(selected ? Color.white : Color.primary)
+                                .background(selected ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.quaternary),
+                                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    private var keyboardCleanTile: some View {
+        Button { tools.toggleKeyboardClean() } label: {
+            Tile {
+                HStack(spacing: 10) {
+                    CircleIcon(symbol: "keyboard", tint: tools.keyboardCleanActive ? .orange : .teal)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("키보드 청소").font(.system(size: 13, weight: .semibold))
+                        Text(tools.keyboardCleanActive ? "청소 중 · 해제" : "\(tools.keyboardCleanSeconds)초 시작")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var inputSourceTile: some View {
+        Button { tools.toggleInputSource() } label: {
+            Tile {
+                HStack(spacing: 10) {
+                    Text(tools.inputSourceLabel)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 30, height: 30)
+                        .background(Color.indigo.gradient, in: Circle())
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("입력기").font(.system(size: 13, weight: .semibold))
+                        Text(tools.inputSourceLabel == "한" ? "한국어 → 영어" : "영어 → 한국어")
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .help(tools.inputSourceName)
+    }
+
+    private func smallTile(_ title: String, symbol: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Tile(padding: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 22, height: 22).background(tint.gradient, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    Text(title).font(.system(size: 12.5, weight: .medium))
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func nowPlayingTile(_ info: NowPlayingInfo) -> some View {
+        Tile(padding: 8) {
+            HStack(spacing: 10) {
+                Group {
+                    if let art = nowPlaying.artwork {
+                        Image(nsImage: art).resizable().aspectRatio(contentMode: .fill)
+                    } else {
+                        ZStack { Color.secondary.opacity(0.2); Image(systemName: "music.note").foregroundStyle(.secondary) }
+                    }
+                }
+                .frame(width: 34, height: 34)
+                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(info.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+                    Text(info.artist ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                HStack(spacing: 12) {
+                    mediaButton("backward.fill") { nowPlaying.send(.previousTrack) }
+                    mediaButton(info.isPlaying ? "pause.fill" : "play.fill") { nowPlaying.send(.togglePlayPause) }
+                    mediaButton("forward.fill") { nowPlaying.send(.nextTrack) }
+                }
+                .padding(.trailing, 4)
+            }
+        }
+    }
+
+    private func mediaButton(_ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).font(.system(size: 13)) }.buttonStyle(.plain)
+    }
+}
+
+/// 패널 안의 둥근 타일.
+private struct Tile<Content: View>: View {
+    var padding: CGFloat = 10
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        content
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.background.opacity(0.55), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(.separator.opacity(0.5), lineWidth: 0.5))
+            .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+    }
+}
+
+private struct CircleIcon: View {
+    let symbol: String
+    /// nil 이면 회색(꺼짐).
+    let tint: Color?
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(tint == nil ? Color.primary : .white)
+            .frame(width: 30, height: 30)
+            .background(tint.map { AnyShapeStyle($0.gradient) } ?? AnyShapeStyle(.quaternary), in: Circle())
+    }
+}
+
+/// 패널 아래 메뉴 같은 줄 (마우스를 올리면 강조).
+private struct MenuRow: View {
+    let title: String
+    let symbol: String
+    let shortcut: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                Image(systemName: symbol).frame(width: 16).foregroundStyle(.secondary)
+                Text(title)
+                Spacer()
+                Text(shortcut).foregroundStyle(.tertiary)
+            }
+            .font(.system(size: 13))
+            .padding(.horizontal, 6).padding(.vertical, 5)
+            .background(hovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
