@@ -15,18 +15,19 @@ LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchS
 
 "$ROOT/scripts/build-app.sh" "${1:-release}"
 
-# 실행 중인 Islet 종료 (정상 종료 요청 → 5초 안에 안 끝나면 강제 종료)
-if pgrep -f "Islet.app/Contents/MacOS/Islet" >/dev/null; then
+# 실행 중인 Islet 종료 (정상 종료 요청 → 5초 안에 안 끝나면 강제 종료).
+# 프로세스 이름(-x Islet)으로 찾는다. -f 로 경로를 찾으면 그 문자열이 들어간 다른 셸 명령까지 죽일 수 있다.
+if pgrep -x Islet >/dev/null; then
   echo "실행 중인 Islet 종료 중…"
   # 응답 없는 앱에 quit 을 보내면 AppleScript 가 오래 기다리므로 백그라운드로 보내고 기다리지 않는다.
   (osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 &)
   for _ in $(seq 1 25); do
-    pgrep -f "Islet.app/Contents/MacOS/Islet" >/dev/null || break
+    pgrep -x Islet >/dev/null || break
     sleep 0.2
   done
-  pkill -f "Islet.app/Contents/MacOS/Islet" 2>/dev/null || true
+  pkill -x Islet 2>/dev/null || true
   sleep 0.5
-  pkill -9 -f "Islet.app/Contents/MacOS/Islet" 2>/dev/null || true
+  pkill -9 -x Islet 2>/dev/null || true
 fi
 
 echo "$DEST 에 설치 중…"
