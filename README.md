@@ -12,10 +12,10 @@
 | --- | --- | --- |
 | 앱 단축키 (Raycast 대체) | `Launcher` | ✅ 구현 |
 | 앱별 입력기 자동 전환 (Input Source Pro 대체) | `InputSource` | ✅ 구현 |
-| 윈도우 정렬 | `Window` | 준비 중 |
+| 윈도우 정렬 | `Window` | ✅ 구현 |
 | Alt-Tab 스위처 | `AppSwitcher` | 준비 중 |
 | 앱 삭제 | `Uninstaller` | 준비 중 |
-| 잠자기 방지 | `KeepAwake` | 준비 중 |
+| 잠자기 방지 | `KeepAwake` | ✅ 구현 |
 | 다이내믹 아일랜드 (알림·음악, 외장 모니터 상단 중앙 포함) | `Island` | 준비 중 |
 
 ## 빌드 & 실행
@@ -84,14 +84,40 @@ xcodebuild -scheme Islet -destination 'platform=macOS,arch=arm64' -derivedDataPa
 그래도 안 될 때는 설정 아래의 **한글·일본어·중국어 전환 강화 모드** 를 켜세요. 전환 순간 Islet 의 보이지 않는 1px 창으로
 키 포커스를 아주 잠깐 가져왔다가 원래 앱에 돌려줘서 입력기 변경을 다시 적용시킵니다 (macism 방식, 기본 꺼짐).
 
+### 잠자기 방지
+
+- 메뉴바 메뉴의 **잠자기 방지** 항목에서 **켜기 — 무기한 / 30분 / 1시간 / 2시간**, **끄기** 를 고릅니다 (설정 창의 **잠자기 방지** 탭에서도 가능).
+- 켜져 있는 동안 메뉴바 아이콘이 컵(☕) 모양으로 바뀌고, 메뉴 맨 위에 "켜짐 (14:30 까지)" 처럼 상태가 표시됩니다.
+- `IOPMAssertion`(`PreventUserIdleDisplaySleep`)을 잡아 화면·시스템의 유휴 잠자기를 막습니다. 뚜껑을 닫거나 직접 잠자기를 고르면 잠듭니다.
+- 시간이 지나거나 Islet 을 종료하면 자동으로 꺼지며, 재시작 후에는 꺼진 상태로 시작합니다.
+- 확인: 켠 상태에서 `pmset -g assertions | grep Islet`
+
+### 윈도우 정렬
+
+맨 앞 창을 단축키로 정렬합니다. **손쉬운 사용 권한이 필요합니다** (아래 권한 항목 참고).
+
+| 동작 | 기본 단축키 |
+| --- | --- |
+| 왼쪽 / 오른쪽 절반 | ⌃⌥← / ⌃⌥→ |
+| 위쪽 / 아래쪽 절반 | ⌃⌥↑ / ⌃⌥↓ |
+| 최대화 | ⌃⌥↩ |
+| 가운데 (크기 유지) | ⌃⌥C |
+| 다음 디스플레이 (상대 위치·비율 유지) | ⌃⌥⌘→ |
+
+- 설정 창 **윈도우 정렬** 탭에서 단축키를 바꾸거나 지울 수 있고, **기본값으로 되돌리기** 도 있습니다. 설정은 `window.shortcuts` 키에 저장됩니다.
+- 메뉴바·Dock 을 뺀 영역(visibleFrame) 기준으로 정렬하며, 창이 가장 많이 걸친 화면을 기준으로 합니다.
+- 다음 디스플레이는 화면을 왼쪽→오른쪽 순서로 순환합니다.
+
 메뉴바 메뉴의 **Islet 종료** (⌘Q) 로 종료합니다.
 
 ## 권한
 
-- **앱 단축키·입력기 자동 전환은 별도 권한이 필요 없습니다.** 입력기 전환은 공개 API(TIS)와 앱 활성화 알림만 사용합니다.
+- **윈도우 정렬은 손쉬운 사용(Accessibility) 권한이 필요합니다.** 권한이 없으면 설정 창 윈도우 정렬 탭에 노란 안내와 **권한 요청** / **시스템 설정 열기** 버튼이 뜹니다. 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용에서 Islet 을 켜면 안내가 자동으로 사라집니다. 권한 없이 정렬 단축키를 누르면 권한 요청 대화상자가 뜹니다.
+  - ⚠️ `scripts/build-app.sh` 는 ad-hoc 서명이라 **다시 빌드할 때마다 서명이 바뀌어 기존 권한이 무효가 될 수 있습니다.** 목록에 Islet 이 켜져 있는데도 동작하지 않으면 목록에서 Islet 을 `−` 로 지우고 다시 추가하세요 (또는 `tccutil reset Accessibility com.islet.app`). 항상 같은 경로(예: `/Applications/Islet.app`)에서 실행하는 것이 좋습니다.
+- **앱 단축키·입력기 자동 전환·잠자기 방지는 별도 권한이 필요 없습니다.** 입력기 전환은 공개 API(TIS)와 앱 활성화 알림만 사용합니다.
 - 앱 단축키: 전역 단축키는 Carbon `RegisterEventHotKey` 로 등록하므로 손쉬운 사용(Accessibility)·입력 모니터링 권한 없이 동작합니다.
 - 다른 앱/시스템이 이미 쓰는 단축키(예: ⌘Space)는 등록에 실패하며, 설정 화면에 빨간 글씨로 표시됩니다.
-- 앞으로 추가될 기능 중 윈도우 정렬·Alt-Tab 은 손쉬운 사용 권한, Alt-Tab 창 미리보기는 화면 기록 권한이 필요할 예정입니다.
+- 앞으로 추가될 Alt-Tab 은 손쉬운 사용 권한, 창 미리보기는 화면 기록 권한이 필요할 예정입니다.
 
 ## 구조
 
@@ -104,9 +130,11 @@ Sources/
   IsletCore/                  # 공통: IsletFeature 프로토콜, 전역 단축키(HotKeyCenter), KeyCombo, 저장·앱 선택 도우미
   Launcher/                   # 앱 단축키 (구현됨)
   InputSource/                # 앱별 입력기 자동 전환 (구현됨)
-  Window/ AppSwitcher/ Uninstaller/ KeepAwake/ Island/   # 기능 모듈 (스텁)
-Tests/IsletTests/             # 런처·입력기 저장소, 단축키 표시, 입력 소스 목록 테스트
+  KeepAwake/                  # 잠자기 방지 (구현됨)
+  Window/                     # 윈도우 정렬 (구현됨)
+  AppSwitcher/ Uninstaller/ Island/   # 기능 모듈 (스텁)
+Tests/IsletTests/             # 저장소·단축키·입력 소스·잠자기 방지·창 프레임 계산 테스트
 ```
 
-- 각 기능은 `IsletCore` 에만 의존하는 독립 라이브러리 타깃이고, `IsletFeature` 프로토콜(`start()` / `stop()` / `makeSettingsView()`)을 구현합니다.
+- 각 기능은 `IsletCore` 에만 의존하는 독립 라이브러리 타깃이고, `IsletFeature` 프로토콜(`start()` / `stop()` / `makeSettingsView()`, 선택적으로 메뉴바 메뉴 항목 `makeMenuItems()` 와 아이콘 상태 `statusSymbol`)을 구현합니다.
 - 앱은 `AppDelegate.features` 목록으로 기능을 시작/종료하고 설정 창 사이드바를 구성합니다. 새 기능을 구현할 때는 해당 모듈 안의 `*Feature` 클래스를 채우고 `isImplemented` 를 `true` 로 바꾸면 됩니다.

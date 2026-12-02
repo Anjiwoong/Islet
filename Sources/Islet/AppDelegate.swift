@@ -39,25 +39,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    private static let defaultSymbol = "capsule.portrait.fill"
+
     private func setUpStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let button = statusItem.button {
-            let image = NSImage(systemSymbolName: "capsule.portrait.fill", accessibilityDescription: "Islet")
-            image?.isTemplate = true
-            button.image = image
-        }
-
         let menu = NSMenu()
-        let settings = NSMenuItem(title: "설정…", action: #selector(openSettings), keyEquivalent: ",")
-        settings.target = self
-        menu.addItem(settings)
-        menu.addItem(.separator())
-        let quit = NSMenuItem(title: "Islet 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        menu.addItem(quit)
+        menu.delegate = self
         statusItem.menu = menu
+        updateStatusIcon()
+        NotificationCenter.default.addObserver(forName: IsletFeatureStatus.didChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateStatusIcon() }
+        }
+    }
+
+    /// 상태를 알리는 기능(예: 잠자기 방지 켜짐)이 있으면 그 아이콘을, 없으면 기본 아이콘을 쓴다.
+    private func updateStatusIcon() {
+        let symbol = features.lazy.compactMap(\.statusSymbol).first ?? Self.defaultSymbol
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Islet")
+        image?.isTemplate = true
+        statusItem.button?.image = image
     }
 
     @objc func openSettings() {
         settingsWindow.show()
+    }
+}
+
+extension AppDelegate: NSMenuDelegate {
+    /// 메뉴를 열 때마다 다시 구성한다 (기능별 항목의 상태가 바뀌므로).
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        for feature in features where feature.isImplemented {
+            let items = feature.makeMenuItems()
+            guard !items.isEmpty else { continue }
+            items.forEach(menu.addItem)
+            menu.addItem(.separator())
+        }
+        let settings = NSMenuItem(title: "설정…", action: #selector(openSettings), keyEquivalent: ",")
+        settings.target = self
+        menu.addItem(settings)
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Islet 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 }

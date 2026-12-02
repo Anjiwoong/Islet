@@ -19,12 +19,27 @@ public protocol IsletFeature: AnyObject {
     func stop()
     /// 설정 창 오른쪽 영역에 표시할 뷰.
     func makeSettingsView() -> AnyView
+    /// 메뉴바 메뉴에 넣을 항목. 메뉴를 열 때마다 새로 만든다.
+    func makeMenuItems() -> [NSMenuItem]
+    /// 메뉴바 아이콘을 바꿔 상태를 알리고 싶을 때의 SF Symbol 이름 (nil = 기본 아이콘).
+    /// 값이 바뀌면 `IsletFeatureStatus.post()` 를 호출한다.
+    var statusSymbol: String? { get }
+}
+
+/// 기능 상태(메뉴바 아이콘) 변경 알림.
+public enum IsletFeatureStatus {
+    public static let didChange = Notification.Name("IsletFeatureStatusDidChange")
+    @MainActor public static func post() {
+        NotificationCenter.default.post(name: didChange, object: nil)
+    }
 }
 
 public extension IsletFeature {
     var isImplemented: Bool { true }
     func start() {}
     func stop() {}
+    func makeMenuItems() -> [NSMenuItem] { [] }
+    var statusSymbol: String? { nil }
 }
 
 /// 아직 구현되지 않은 기능을 위한 기본 설정 화면.
