@@ -53,4 +53,5 @@ done
 osascript -e "tell application \"Finder\" to open (POSIX file \"$DEST\" as alias)" >/dev/null 2>&1 || open "$DEST"
 echo "설치 완료 및 실행: $DEST"
 codesign -dr - "$DEST" 2>&1 | sed -n 's/^designated => /서명 요구사항: /p'
-echo "참고: 고정 인증서로 서명하므로 재설치해도 권한이 유지됩니다. 권한은 /Applications/Islet.app 기준으로 주세요."
+echo "참고: 이 Mac 전용 고정 인증서로 서명하므로 재설치해도 권한이 유지됩니다. 권한은 /Applications/Islet.app 기준으로 주세요."
+echo "      (예전 버전의 공개 비밀번호 키체인에서 바뀐 첫 설치라면 권한을 한 번 다시 켜야 합니다.)"

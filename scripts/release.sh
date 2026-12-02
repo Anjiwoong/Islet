@@ -69,8 +69,10 @@ $PB -c "Set :CFBundleShortVersionString $VERSION" "$PLIST"
 $PB -c "Set :CFBundleVersion $BUILD" "$PLIST"
 echo "▶ Islet $VERSION ($BUILD)"
 
-# 2) 빌드 (scripts/build-app.sh: 같은 인증서로 서명 → 업데이트 후에도 권한 유지)
-"$ROOT/scripts/build-app.sh" release
+# 2) 빌드 — 릴리스 전용 인증서 'Islet Release Signing'(관리자 Mac 에만 있음)으로 서명 → 업데이트 후에도 권한 유지
+ISLET_RELEASE_SIGNING=1 SIGN_IDENTITY="" "$ROOT/scripts/build-app.sh" release
+codesign -dvv "$ROOT/build.noindex/Islet.app" 2>&1 | grep -q '^Authority=Islet Release Signing$' \
+  || { echo "릴리스 인증서로 서명되지 않았습니다." >&2; exit 1; }
 
 # 3) zip (Sparkle 이 풀어서 설치한다. ditto 로 만들어야 심볼릭 링크·확장 속성이 보존된다)
 DIST="$ROOT/dist"

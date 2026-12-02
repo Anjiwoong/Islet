@@ -20,7 +20,8 @@ scripts/build-app.sh           # build.noindex/Islet.app 만 만들기 (설치·
 
 - 실제 동작 확인은 항상 `scripts/install.sh` 로 `/Applications` 에 설치해서 합니다. 권한(TCC)은 `/Applications/Islet.app` 과 서명 인증서 기준으로 주어지므로, `swift run` 이나 `.build/debug/Islet` 로 실행하면 권한이 필요한 기능이 동작하지 않고 설정 저장 위치도 달라집니다.
 - 빌드 결과물은 Spotlight 가 색인하지 않는 `build.noindex/` 에 둡니다.
-- 서명 인증서는 `scripts/signing-identity.sh` 가 고릅니다(Apple Development → 없으면 전용 키체인의 자체 서명 'Islet Local Signing' 을 처음 한 번 생성). 같은 인증서로 서명하므로 다시 설치해도 권한이 유지됩니다.
+- 서명 인증서는 `scripts/signing-identity.sh` 가 고릅니다(Apple Development → 없으면 이 Mac 전용 키체인의 자체 서명 'Islet Local Signing' 을 처음 한 번 생성). 키체인 비밀번호는 Mac 마다 무작위로 만들어 로그인 키체인에 두며, 저장소에는 없습니다. 같은 인증서로 서명하므로 다시 설치해도 권한이 유지됩니다. 릴리스용 'Islet Release Signing' 은 관리자 Mac 에만 있는 별도 키입니다(`--release`).
+- 모든 코드는 하드닝 런타임(`--options runtime`)으로 서명합니다. 엔타이틀먼트는 `Resources/Islet.entitlements` 의 최소 항목(Apple Events, 라이브러리 검증 끄기 — 팀 ID 없는 자체 서명이라 필요, 이유는 파일 주석)만 둡니다. 새 기능이 마이크·카메라 같은 보호 자원을 쓰면 해당 엔타이틀먼트를 더해야 합니다.
 - 앱 실행은 Finder 를 통해서 합니다(`osascript -e 'tell application "Finder" to open (POSIX file "/Applications/Islet.app" as alias)'`). 셸에서 직접 띄우면 셸이 끝날 때 함께 종료될 수 있습니다.
 
 ## 화면 스냅샷 (문서·디자인 확인용)

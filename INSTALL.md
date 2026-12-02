@@ -50,7 +50,7 @@ scripts/install.sh
 
 `install.sh` 가 하는 일:
 
-1. **서명 인증서 준비** — 키체인에 Apple Development 인증서가 있으면 그것을 쓰고, 없으면 처음 한 번 자체 서명 인증서 **Islet Local Signing** 을 만들어 전용 키체인(`~/Library/Keychains/islet-signing.keychain-db`)에 넣습니다. 비밀번호 입력이나 승인 창은 뜨지 않습니다. 같은 인증서로 서명하므로 **다시 빌드·설치해도 권한이 유지됩니다.**
+1. **서명 인증서 준비** — 키체인에 Apple Development 인증서가 있으면 그것을 쓰고, 없으면 처음 한 번 이 Mac 전용 자체 서명 인증서 **Islet Local Signing** 을 만들어 전용 키체인(`~/Library/Keychains/islet-local-signing.keychain-db`)에 넣습니다. 그 키체인의 비밀번호는 무작위로 만들어 로그인 키체인('Islet local signing keychain' 항목)에 보관하므로 비밀번호 입력이나 승인 창은 뜨지 않습니다. 같은 인증서로 서명하므로 **다시 빌드·설치해도 권한이 유지됩니다.** 예전 버전이 만든 `islet-signing.keychain-db`(모두에게 같은 공개 비밀번호)는 발견하면 지우므로, 그때 한 번은 권한을 다시 켜야 합니다.
 2. 릴리스 빌드 → `build.noindex/Islet.app`
 3. 실행 중인 Islet 종료
 4. `/Applications/Islet.app` 으로 복사(덮어쓰기)
@@ -62,10 +62,11 @@ scripts/install.sh
 test -d /Applications/Islet.app && echo 설치됨
 /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' /Applications/Islet.app/Contents/Info.plist
 codesign -dr - /Applications/Islet.app 2>&1 | grep -q 'certificate leaf' && echo 고정 인증서로 서명됨
+codesign -dv /Applications/Islet.app 2>&1 | grep -q 'flags=0x10000(runtime)' && echo 하드닝 런타임
 pgrep -x Islet >/dev/null && echo 실행 중
 ```
 
-네 줄이 모두 나오면 성공입니다. 마지막 출력에 `설치 완료 및 실행: /Applications/Islet.app` 이 보이고, 메뉴바에 캡슐 모양 아이콘이 생깁니다. 처음 설치라면 첫 실행 안내 창이 뜹니다.
+다섯 줄이 모두 나오면 성공입니다. 마지막 출력에 `설치 완료 및 실행: /Applications/Islet.app` 이 보이고, 메뉴바에 캡슐 모양 아이콘이 생깁니다. 처음 설치라면 첫 실행 안내 창이 뜹니다.
 
 코드를 고친 뒤나 새 버전을 받은 뒤(`git pull`)에도 `scripts/install.sh` 를 다시 실행하면 됩니다.
 
@@ -103,7 +104,7 @@ Gatekeeper 확인(아래)은 **사람이** 합니다. `xattr` 로 격리 표시�
 
 **확인:** 방법 A 의 확인 명령 중 앞의 두 줄(설치됨, 버전)이 나오면 됩니다. 그다음 3단계로 실행합니다.
 
-> 릴리스 zip 과 소스 빌드는 서명 인증서가 다를 수 있습니다. 둘 사이를 오가면 권한을 한 번 다시 켜야 할 수 있습니다([권한이 풀릴 때](#권한이-풀리거나-켜져-있는데-동작하지-않을-때)).
+> 릴리스 zip(Islet Release Signing)과 소스 빌드(이 Mac 의 Islet Local Signing)는 서명 인증서가 다릅니다. 둘 사이를 오가면 권한을 한 번 다시 켜야 합니다([권한이 풀릴 때](#권한이-풀리거나-켜져-있는데-동작하지-않을-때)).
 
 ---
 
@@ -183,7 +184,7 @@ macOS 는 개인정보 권한(TCC)을 프로그램이 대신 켜는 것을 막�
 | Swift 버전이 5.10 미만 | Xcode 또는 Command Line Tools 를 최신으로 업데이트 |
 | 의존성(Sparkle) 내려받기 실패 | 네트워크 확인 후 `swift package resolve` 를 실행하고 다시 `scripts/install.sh` |
 | `기존 /Applications/Islet.app 를 지울 수 없습니다` | 시스템 설정 › 개인정보 보호 및 보안 › **앱 관리** 에서 터미널(또는 에이전트를 실행하는 앱)을 허용하거나, Finder 에서 Islet.app 을 휴지통으로 옮긴 뒤 다시 실행 (사람) |
-| 서명 인증서 오류 | `security delete-keychain ~/Library/Keychains/islet-signing.keychain-db` 후 다시 `scripts/install.sh` — 인증서가 새로 만들어지므로 **권한을 한 번 다시 켜야 합니다** |
+| 서명 인증서 오류 | `security delete-keychain ~/Library/Keychains/islet-local-signing.keychain-db` 후 다시 `scripts/install.sh` — 인증서가 새로 만들어지므로 **권한을 한 번 다시 켜야 합니다** |
 
 ### 다시 설치하기
 

@@ -9,10 +9,16 @@ APP="$ROOT/build.noindex/Islet.app"
 
 cd "$ROOT"
 
-# 서명 정체성: SIGN_IDENTITY 를 직접 주지 않으면 Apple Development → 'Islet Local Signing' 자체 서명 순으로 고른다.
+# 서명 정체성: SIGN_IDENTITY 를 직접 주지 않으면 scripts/signing-identity.sh 가 고른다.
+#  - 소스 빌드: Apple Development → 이 Mac 전용 'Islet Local Signing' 자체 서명
+#  - ISLET_RELEASE_SIGNING=1 (release.sh): 관리자 Mac 의 'Islet Release Signing'
 # (ad-hoc 으로 서명하면 다시 빌드할 때마다 손쉬운 사용 등 권한이 풀린다. 강제로 ad-hoc 을 쓰려면 SIGN_IDENTITY=-)
 if [ -z "${SIGN_IDENTITY:-}" ]; then
-  eval "$("$ROOT/scripts/signing-identity.sh")"
+  if [ "${ISLET_RELEASE_SIGNING:-}" = "1" ]; then
+    eval "$("$ROOT/scripts/signing-identity.sh" --release)"
+  else
+    eval "$("$ROOT/scripts/signing-identity.sh")"
+  fi
 fi
 export SIGN_IDENTITY SIGN_KEYCHAIN="${SIGN_KEYCHAIN:-}"
 # 모든 코드는 하드닝 런타임(--options runtime)으로 서명한다: DYLD_INSERT_LIBRARIES 같은 주입을 막아
