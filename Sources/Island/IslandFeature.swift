@@ -13,7 +13,9 @@ public final class IslandFeature: IsletFeature {
     public let settings: IslandSettings
     public let nowPlaying = NowPlayingCenter()
     public let inbox = NotificationInbox()
-    private lazy var manager = IslandManager(settings: settings, nowPlaying: nowPlaying, inbox: inbox)
+    /// 노치로 끌어 온 파일 보관함 (재시작 후에도 유지).
+    public let shelf = ShelfStore()
+    private lazy var manager = IslandManager(settings: settings, nowPlaying: nowPlaying, inbox: inbox, shelf: shelf)
     private let mirror = NotificationMirror()
     /// 앱 번들 ID → 그 앱의 마지막 배너 ID (누르면 그 배너를 열기).
     private var lastBanner: [String: String] = [:]
@@ -61,6 +63,12 @@ public final class IslandFeature: IsletFeature {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.manager.nowPlayingChanged() }
             .store(in: &cancellables)
+        shelf.$items
+            .map(\.count)
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.manager.nowPlayingChanged() }
+            .store(in: &cancellables)
         let post: (IsletEvent) -> Void = { IsletEvents.post($0) }
         power.onEvent = post
         bluetooth.onEvent = post
@@ -84,7 +92,7 @@ public final class IslandFeature: IsletFeature {
     }
 
     public func makeSettingsView() -> AnyView {
-        AnyView(IslandSettingsView(settings: settings, nowPlaying: nowPlaying))
+        AnyView(IslandSettingsView(settings: settings, nowPlaying: nowPlaying, shelf: shelf))
     }
 
     // MARK: 다른 앱 알림
@@ -157,11 +165,12 @@ public final class IslandFeature: IsletFeature {
 struct IslandSettingsView: View {
     @ObservedObject var settings: IslandSettings
     @ObservedObject var nowPlaying: NowPlayingCenter
+    @ObservedObject var shelf: ShelfStore
     @State private var screens: [(id: String, name: String, hasNotch: Bool)] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("맥북 내장(노치) 화면 상단 가운데에 노치를 감싸는 아일랜드를 띄웁니다. 볼륨·밝기·충전·입력기·곡 변경·다른 앱 알림은 노치 양옆으로 넓어지며 잠깐 보이고(왼쪽: 아이콘, 오른쪽: 짧은 글), 마우스를 올리거나 클릭하면 아래로 펼쳐져 음악·도구·알림 탭이 나옵니다. 외장 모니터는 기본으로 꺼져 있으며 아래에서 화면별로 켤 수 있습니다.")
+            Text("맥북 내장(노치) 화면 상단 가운데에 노치를 감싸는 아일랜드를 띄웁니다. 볼륨·밝기·충전·입력기·곡 변경·다른 앱 알림은 노치 양옆으로 넓어지며 잠깐 보이고(왼쪽: 아이콘, 오른쪽: 짧은 글), 마우스를 올리거나 클릭하면 아래로 펼쳐져 음악·도구·보관함·알림 탭이 나옵니다. 외장 모니터는 기본으로 꺼져 있으며 아래에서 화면별로 켤 수 있습니다.")
                 .foregroundStyle(.secondary)
 
             Form {
@@ -237,6 +246,34 @@ struct IslandSettingsView: View {
                     Text("알림 센터 데이터베이스는 읽지 않고, 화면에 뜬 배너만 읽어 이번 실행 동안 메모리에만 둡니다. 펼친 아일랜드의 '알림' 탭에서 다시 볼 수 있습니다. 미리보기를 끈 앱(예: 카카오톡 '내용 숨기기')은 배너에 보이는 문구만 표시됩니다.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                Section {
+                    Toggle(isOn: $settings.values.shelfEnabled) {
+                        Text("파일을 노치로 끌어 와 보관")
+                        Text("파일을 노치 위로 끌어 오면 아일랜드가 펼쳐지며 놓을 곳이 보입니다. 펼친 아일랜드의 '보관함' 탭에서 다른 앱이나 Finder 로 다시 끌어낼 수 있고, 보관 중이면 접힌 노치 옆에 개수가 보입니다.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    if settings.values.shelfEnabled {
+                        Picker("보관 방식", selection: $settings.values.shelfMode) {
+                            ForEach(ShelfStorageMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                        }
+                        Text(settings.values.shelfMode == .reference
+                             ? "원본 위치만 기억합니다. 원본을 지우면 보관함에서도 사라지고, 옮기면 따라갑니다."
+                             : "Islet 보관 폴더에 복사해 둡니다. 원본을 지워도 남고, 보관함에서 빼면 복사본만 지웁니다.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        LabeledContent("보관 중") {
+                            HStack {
+                                Text("\(shelf.items.count)개")
+                                Button("모두 비우기") { shelf.removeAll() }
+                                    .disabled(shelf.items.isEmpty)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("파일 보관함")
+                } footer: {
+                    Text("원본 파일은 옮기지 않습니다. 보관 목록은 이 Mac 에만 저장되며 앱을 다시 시작해도 유지됩니다.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Section("잠깐 표시할 이벤트") {
                     ForEach(IsletEvent.Kind.allCases.filter { $0 != .general && $0 != .appNotification }, id: \.self) { kind in
                         Toggle(kind.title, isOn: Binding(get: { settings.shows(kind) }, set: { settings.setShows($0, kind) }))
@@ -261,12 +298,16 @@ struct IslandSettingsView: View {
 #if DEBUG
 public extension IslandFeature {
     /// 개발용 스냅샷: 노치 화면에서 펼친 아일랜드(지정한 탭)를 데스크톱 배경 위에 그린 뷰.
-    func snapshotView(tab: IslandTab, event: IsletEvent? = nil) -> AnyView {
+    func snapshotView(tab: IslandTab, event: IsletEvent? = nil, shelf snapshotShelf: ShelfStore? = nil,
+                      dropTargeted: Bool = false, collapsed: Bool = false) -> AnyView {
         let geometry = IslandGeometry(screenFrame: CGRect(x: 0, y: 0, width: 1512, height: 982),
                                       notch: CGSize(width: 185, height: 32), menuBarHeight: 32, placement: .overMenuBar)
-        let model = IslandViewModel(geometry: geometry, nowPlaying: nowPlaying)
+        let model = IslandViewModel(geometry: geometry, nowPlaying: nowPlaying, shelf: snapshotShelf ?? shelf)
         model.inbox = inbox
-        if let event {
+        model.isDropTargeted = dropTargeted
+        if collapsed {
+            model.mode = .collapsed(hasActivity: model.hasCollapsedActivity)
+        } else if let event {
             model.event = event
             model.mode = IslandNotice.mode(for: event, collapsedHeight: geometry.collapsedHeight)
         } else {

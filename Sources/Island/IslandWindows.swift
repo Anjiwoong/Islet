@@ -59,11 +59,16 @@ final class IslandWindowController {
     private(set) var isPinned = false
     /// 알림을 눌렀을 때 그 앱 열기 (관리자가 연결).
     var onOpenApp: ((String) -> Void)?
+    /// 노치에 파일을 놓았을 때 (관리자가 보관함에 넣는다). 넣은 개수.
+    var onDropFiles: (([URL]) -> Int)?
     private var hiddenForFullscreen = false
+    private let hostingView: IslandDropView
+    /// 파일을 끌어 와 펼친 경우 (끌기를 거두면 다시 접는다).
+    private var expandedForDrag = false
 
-    init(screen: IslandScreen, placement: IslandPlacement, nowPlaying: NowPlayingCenter, inbox: NotificationInbox) {
+    init(screen: IslandScreen, placement: IslandPlacement, nowPlaying: NowPlayingCenter, inbox: NotificationInbox, shelf: ShelfStore) {
         screenID = screen.id
-        model = IslandViewModel(geometry: screen.geometry(placement: placement), nowPlaying: nowPlaying)
+        model = IslandViewModel(geometry: screen.geometry(placement: placement), nowPlaying: nowPlaying, shelf: shelf)
         model.inbox = inbox
         panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
@@ -75,9 +80,47 @@ final class IslandWindowController {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.isMovable = false
-        panel.contentView = NSHostingView(rootView: IslandView(model: model))
+        hostingView = IslandDropView(content: NSHostingView(rootView: IslandView(model: model)))
+        panel.contentView = hostingView
         model.onTap = { [weak self] in self?.tapped() }
+        hostingView.onDragEntered = { [weak self] in self?.dragEntered() }
+        hostingView.onDragExited = { [weak self] in self?.dragExited() }
+        hostingView.onDropFiles = { [weak self] urls in self?.dropFiles(urls) ?? false }
         layout()
+    }
+
+    /// 보관함 사용 여부 (설정).
+    func setShelfEnabled(_ enabled: Bool) {
+        model.shelfEnabled = enabled
+        hostingView.acceptsFiles = enabled
+        if !enabled && model.tab == .shelf { model.tab = .tools }
+    }
+
+    // MARK: 파일 끌어오기
+
+    private func dragEntered() {
+        guard !hiddenForFullscreen, !eventsOnly else { return }
+        model.isDropTargeted = true
+        if !isExpanded { expandedForDrag = true }
+        model.tab = .shelf
+        model.mode = .expanded
+    }
+
+    private func dragExited() {
+        model.isDropTargeted = false
+        // 끌어 온 것 때문에 펼쳤다면, 마우스가 아일랜드를 떠났을 때 다시 접는다.
+        if expandedForDrag && !shapeFrame.insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation) {
+            expandedForDrag = false
+            if !isPinned { restoreMode() }
+        }
+    }
+
+    private func dropFiles(_ urls: [URL]) -> Bool {
+        model.isDropTargeted = false
+        expandedForDrag = false
+        let added = onDropFiles?(urls) ?? 0
+        model.tab = .shelf
+        return added > 0
     }
 
     /// 창 크기는 가장 큰 상태(펼침) 기준으로 고정한다. 투명한 부분은 클릭이 아래로 통과한다.
@@ -153,7 +196,8 @@ final class IslandWindowController {
     }
 
     private func restoreMode() {
-        model.mode = .collapsed(hasActivity: model.music?.isPlaying == true)
+        model.isDropTargeted = false
+        model.mode = .collapsed(hasActivity: model.hasCollapsedActivity)
     }
 
     private func tapped() {
@@ -193,13 +237,25 @@ final class IslandManager {
     private var currentEvent: IsletEvent?
 
     let inbox: NotificationInbox
+    let shelf: ShelfStore
     /// 알림을 눌렀을 때 (번들 ID) — 기능이 연결.
     var onOpenApp: ((String) -> Void)?
 
-    init(settings: IslandSettings, nowPlaying: NowPlayingCenter, inbox: NotificationInbox) {
+    init(settings: IslandSettings, nowPlaying: NowPlayingCenter, inbox: NotificationInbox, shelf: ShelfStore) {
         self.settings = settings
         self.nowPlaying = nowPlaying
         self.inbox = inbox
+        self.shelf = shelf
+    }
+
+    /// 보관함에 넣고, 모든 화면의 접힌 모양(개수 배지)을 갱신.
+    private func store(_ urls: [URL]) -> Int {
+        let added = shelf.add(urls, mode: settings.values.shelfMode)
+        if added > 0 {
+            IsletEvents.post(IsletEvent(kind: .general, symbol: "tray.and.arrow.down.fill", title: "보관함",
+                                        detail: added == 1 ? urls.first?.lastPathComponent : "\(added)개 보관"))
+        }
+        return added
     }
 
     private func openApp(_ bundleIdentifier: String) {
@@ -259,18 +315,20 @@ final class IslandManager {
             if let controller = controllers[screen.id] {
                 controller.update(geometry: geometry)
             } else {
-                let controller = IslandWindowController(screen: screen, placement: settings.values.placement, nowPlaying: nowPlaying, inbox: inbox)
+                let controller = IslandWindowController(screen: screen, placement: settings.values.placement, nowPlaying: nowPlaying, inbox: inbox, shelf: shelf)
                 controller.onOpenApp = { [weak self] bid in self?.openApp(bid) }
+                controller.onDropFiles = { [weak self] urls in self?.store(urls) ?? 0 }
                 controllers[screen.id] = controller
             }
             controllers[screen.id]?.model.showMusic = settings.values.showMusic
+            controllers[screen.id]?.setShelfEnabled(settings.values.shelfEnabled)
             controllers[screen.id]?.eventsOnly = plan.eventsOnlyID == screen.id
             controllers[screen.id]?.refreshCollapsed()
         }
         updateFullscreen()
     }
 
-    /// 곡 정보가 바뀌면 접힌 모양(활동 표시 유무)을 갱신.
+    /// 곡 정보·보관함 개수가 바뀌면 접힌 모양(활동 표시 유무)을 갱신.
     func nowPlayingChanged() {
         controllers.values.forEach { $0.refreshCollapsed() }
     }

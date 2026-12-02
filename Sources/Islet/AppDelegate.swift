@@ -204,6 +204,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Snapshot.render(island.snapshotView(tab: .music, event: event), size: CGSize(width: 640, height: 200), name: name, to: dir, titled: false)
         }
         Snapshot.render(island.snapshotView(tab: .alerts), size: CGSize(width: 700, height: 200), name: "island-alerts", to: dir, titled: false)
+        // 보관함: 파일 몇 개를 담은 임시 보관함으로 (실제 보관함은 건드리지 않음).
+        let shelfDir = FileManager.default.temporaryDirectory.appendingPathComponent("islet-snapshot-shelf-\(UUID().uuidString)")
+        let demoShelf = ShelfStore(directory: shelfDir.appendingPathComponent("store"))
+        let demoFiles = ["회의록.txt", "디자인 시안.png", "견적서.pdf", "발표 자료.key", "로고.svg"].map { shelfDir.appendingPathComponent($0) }
+        try? FileManager.default.createDirectory(at: shelfDir, withIntermediateDirectories: true)
+        demoFiles.forEach { FileManager.default.createFile(atPath: $0.path, contents: Data("islet".utf8)) }
+        Snapshot.render(island.snapshotView(tab: .shelf, shelf: ShelfStore(directory: shelfDir.appendingPathComponent("empty")), dropTargeted: true),
+                        size: CGSize(width: 700, height: 200), name: "island-shelf-drop", to: dir, titled: false)
+        demoShelf.add(demoFiles.reversed(), mode: .reference)
+        Snapshot.render(island.snapshotView(tab: .shelf, shelf: demoShelf), size: CGSize(width: 700, height: 200), name: "island-shelf", to: dir, titled: false)
+        try? FileManager.default.removeItem(at: shelfDir)
         island.nowPlaying.setPreview(nil)
         Snapshot.render(AppSwitcherFeature.snapshotView(), size: CGSize(width: 6 * 120 + 5 * 10 + 32, height: 152),
                         name: "app-switcher", to: dir, titled: false)

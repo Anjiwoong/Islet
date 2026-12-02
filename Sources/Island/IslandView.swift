@@ -10,28 +10,47 @@ final class IslandViewModel: ObservableObject {
     @Published var showMusic = true
     /// 펼친 상태의 탭.
     @Published var tab: IslandTab = .music
+    /// 파일 보관함 사용 (설정).
+    @Published var shelfEnabled = true
+    /// 파일을 끌어 노치 위에 올려 둔 동안 true (드롭 영역 표시).
+    @Published var isDropTargeted = false
     let nowPlaying: NowPlayingCenter
+    let shelf: ShelfStore
     let tools = QuickTools.shared
     var inbox = NotificationInbox()
     var onTap: (() -> Void)?
 
-    init(geometry: IslandGeometry, nowPlaying: NowPlayingCenter) {
+    init(geometry: IslandGeometry, nowPlaying: NowPlayingCenter, shelf: ShelfStore) {
         self.geometry = geometry
         self.nowPlaying = nowPlaying
+        self.shelf = shelf
     }
 
     var size: CGSize { geometry.size(for: mode) }
     var music: NowPlayingInfo? { showMusic ? nowPlaying.info : nil }
+    /// 접힌 상태에서 보관함 개수 배지를 보일지.
+    var shelfCount: Int { shelfEnabled ? shelf.items.count : 0 }
+    /// 접힌 상태에서 노치 양옆을 넓힐 일이 있는지 (재생 중이거나 보관 중).
+    var hasCollapsedActivity: Bool { music?.isPlaying == true || shelfCount > 0 }
+
+    /// 펼친 아일랜드 탭 (보관함은 켰을 때, 알림은 받은 게 있을 때).
+    var tabs: [IslandTab] {
+        var result: [IslandTab] = [.music, .tools]
+        if shelfEnabled { result.append(.shelf) }
+        if !inbox.items.isEmpty { result.append(.alerts) }
+        return result
+    }
 }
 
 /// 펼친 아일랜드의 탭.
 public enum IslandTab: String, CaseIterable, Sendable {
-    case music, tools, alerts
+    case music, tools, shelf, alerts
 
     var title: String {
         switch self {
         case .music: "음악"
         case .tools: "도구"
+        case .shelf: "보관함"
         case .alerts: "알림"
         }
     }
@@ -39,6 +58,7 @@ public enum IslandTab: String, CaseIterable, Sendable {
         switch self {
         case .music: "music.note"
         case .tools: "square.grid.2x2"
+        case .shelf: "tray.full"
         case .alerts: "bell"
         }
     }
@@ -53,10 +73,12 @@ public enum IslandTab: String, CaseIterable, Sendable {
 struct IslandView: View {
     @ObservedObject var model: IslandViewModel
     @ObservedObject var nowPlaying: NowPlayingCenter
+    @ObservedObject var shelf: ShelfStore
 
     init(model: IslandViewModel) {
         self.model = model
         self.nowPlaying = model.nowPlaying
+        self.shelf = model.shelf
     }
 
     var body: some View {
@@ -109,12 +131,22 @@ struct IslandView: View {
     @ViewBuilder
     private var collapsed: some View {
         if model.geometry.attachedToTop {
-            // 노치 모양: 가운데는 비워 두고(실제 노치 자리), 재생 중일 때만 양옆 날개에 앨범 아트·파형.
-            if case .collapsed(true) = model.mode, let music = model.music {
+            // 노치 모양: 가운데는 비워 두고(실제 노치 자리), 재생 중·보관 중일 때만 양옆 날개에
+            // 왼쪽: 앨범 아트(재생 중) 또는 보관함 아이콘, 오른쪽: 보관 개수 배지 또는 파형.
+            if case .collapsed(true) = model.mode {
+                let playing = model.music?.isPlaying == true
                 HStack(spacing: 0) {
-                    artwork(size: max(14, model.geometry.collapsedHeight - 12), radius: 4)
+                    if playing {
+                        artwork(size: max(14, model.geometry.collapsedHeight - 12), radius: 4)
+                    } else {
+                        Image(systemName: "tray.full.fill").font(.system(size: 12, weight: .semibold)).opacity(0.85)
+                    }
                     Spacer(minLength: 0)
-                    EqualizerBars(isPlaying: music.isPlaying).frame(width: 14, height: 10)
+                    if model.shelfCount > 0 {
+                        ShelfCountBadge(count: model.shelfCount)
+                    } else if let music = model.music {
+                        EqualizerBars(isPlaying: music.isPlaying).frame(width: 14, height: 10)
+                    }
                 }
                 .padding(.horizontal, IslandGeometry.topFlare + 6)
                 .frame(maxHeight: .infinity)
@@ -126,7 +158,12 @@ struct IslandView: View {
                     Text(music.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
                     Spacer(minLength: 0)
                     EqualizerBars(isPlaying: music.isPlaying).frame(width: 16, height: 12)
+                } else if model.shelfCount > 0 {
+                    Image(systemName: "tray.full.fill").font(.system(size: 11, weight: .semibold))
+                    Text("보관함").font(.system(size: 11, weight: .medium))
+                    Spacer(minLength: 0)
                 }
+                if model.shelfCount > 0 { ShelfCountBadge(count: model.shelfCount) }
             }
             .padding(.horizontal, 10)
             .frame(maxHeight: .infinity)
@@ -221,6 +258,7 @@ struct IslandView: View {
                 switch model.tab {
                 case .music: musicTab
                 case .tools: IslandToolsTab(tools: model.tools)
+                case .shelf: IslandShelfTab(shelf: model.shelf, isDropTargeted: model.isDropTargeted)
                 case .alerts: IslandAlertsTab(inbox: model.inbox)
                 }
             }
@@ -238,7 +276,7 @@ struct IslandView: View {
         let gap = g.attachedToTop ? (g.notch?.width ?? IslandGeometry.virtualNotchWidth) : 0
         return HStack(spacing: 0) {
             HStack {
-                IslandTabBar(tab: $model.tab, tabs: tabs, compact: g.collapsedHeight < 30)
+                IslandTabBar(tab: $model.tab, tabs: model.tabs, compact: g.collapsedHeight < 30)
                 Spacer(minLength: 0)
             }
             .padding(.leading, IslandGeometry.topFlare + 12)
@@ -251,10 +289,6 @@ struct IslandView: View {
             .padding(.trailing, IslandGeometry.topFlare + 14)
             .frame(maxWidth: .infinity)
         }
-    }
-
-    private var tabs: [IslandTab] {
-        model.inbox.items.isEmpty ? [.music, .tools] : [.music, .tools, .alerts]
     }
 
     @ViewBuilder
@@ -319,6 +353,21 @@ struct IslandView: View {
         }
         .buttonStyle(.plain)
         .contentShape(Rectangle())
+    }
+}
+
+/// 접힌 노치 오른쪽 날개의 보관 개수.
+struct ShelfCountBadge: View {
+    let count: Int
+
+    var body: some View {
+        Text(count > 99 ? "99+" : "\(count)")
+            .font(.system(size: 10, weight: .bold).monospacedDigit())
+            .foregroundStyle(.black)
+            .padding(.horizontal, 5)
+            .frame(minWidth: 16, minHeight: 16)
+            .background(Color.white.opacity(0.92), in: Capsule())
+            .help("보관함에 \(count)개")
     }
 }
 

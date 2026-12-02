@@ -29,6 +29,10 @@ public final class IslandSettings: ObservableObject {
         public var excludedNotificationApps: [String] = []
         /// 알림을 보여 주는 시간(초).
         public var notificationSeconds: Double = 5
+        /// 파일을 노치로 끌어 와 보관 (펼친 아일랜드 '보관함' 탭).
+        public var shelfEnabled = true
+        /// 보관 방식: 참조 또는 복사.
+        public var shelfMode: ShelfStorageMode = .reference
 
         public init() {}
 
@@ -50,6 +54,8 @@ public final class IslandSettings: ObservableObject {
             hideSystemBanners = try c.decodeIfPresent(Bool.self, forKey: .hideSystemBanners) ?? d.hideSystemBanners
             excludedNotificationApps = try c.decodeIfPresent([String].self, forKey: .excludedNotificationApps) ?? d.excludedNotificationApps
             notificationSeconds = try c.decodeIfPresent(Double.self, forKey: .notificationSeconds) ?? d.notificationSeconds
+            shelfEnabled = try c.decodeIfPresent(Bool.self, forKey: .shelfEnabled) ?? d.shelfEnabled
+            shelfMode = (try? c.decodeIfPresent(ShelfStorageMode.self, forKey: .shelfMode)) ?? d.shelfMode
         }
     }
 
