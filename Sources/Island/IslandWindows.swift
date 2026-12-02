@@ -118,7 +118,7 @@ final class IslandWindowController {
 
     func setExpanded(_ expanded: Bool) {
         if expanded {
-            model.mode = .expanded
+            expand()
         } else {
             isPinned = false
             restoreMode()
@@ -155,8 +155,14 @@ final class IslandWindowController {
             restoreMode()
         } else {
             isPinned = true
-            model.mode = .expanded
+            expand()
         }
+    }
+
+    /// 펼칠 때 탭 고르기: 음악이 재생 중이면 음악, 아니면 도구.
+    private func expand() {
+        model.tab = IslandTab.preferred(isPlaying: model.music?.isPlaying == true)
+        model.mode = .expanded
     }
 }
 

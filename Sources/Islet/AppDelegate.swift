@@ -160,6 +160,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         tools.keepAwakeEndDate = Date().addingTimeInterval(5050)
         Snapshot.render(makePanel().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16)).fixedSize(),
                         size: CGSize(width: 320, height: 380), name: "menubar-panel", to: dir, titled: false)
+        #if DEBUG
+        // 아일랜드 펼친 상태: 도구 탭, 음악 탭.
+        tools.inputSourceLabel = "한"
+        Snapshot.render(island.snapshotView(tab: .tools), size: CGSize(width: 600, height: 260), name: "island-tools", to: dir, titled: false)
+        island.nowPlaying.setPreview(NowPlayingInfo(title: "Midnight Harbor", artist: "Low Tide Club", album: "Islet Sessions",
+                                                    duration: 197, elapsed: 72, timestamp: Date(), playbackRate: 1, isPlaying: true))
+        Snapshot.render(island.snapshotView(tab: .music), size: CGSize(width: 600, height: 260), name: "island-music", to: dir, titled: false)
+        island.nowPlaying.setPreview(nil)
+        #endif
         for state in [StatusIconState.normal, .keepAwake, .keyboardClean] {
             let icon = Image(nsImage: StatusIcon.image(state)).resizable().frame(width: 72, height: 48)
             Snapshot.render(icon.padding(8), size: CGSize(width: 88, height: 64), name: "statusicon-\(state)", to: dir, titled: false)

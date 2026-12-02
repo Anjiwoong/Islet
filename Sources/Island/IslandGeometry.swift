@@ -42,7 +42,8 @@ public struct IslandGeometry: Equatable, Sendable {
     public var attachedToTop: Bool { notch != nil || placement == .overMenuBar }
 
     static let gap: CGFloat = 6
-    static let expandedSize = CGSize(width: 420, height: 150)
+    /// 펼친 상태 내용 영역: [음악 | 도구] 탭 머리줄 + 내용.
+    static let expandedSize = CGSize(width: 440, height: 186)
     static let notificationWidth: CGFloat = 340
     /// 노치 없는 화면에 그리는 "가상 노치"의 너비 (MacBook 노치와 비슷하게).
     public static let virtualNotchWidth: CGFloat = 190

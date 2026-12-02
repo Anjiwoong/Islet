@@ -134,3 +134,22 @@ struct IslandSettingsView: View {
         screens = IslandScreen.all().map { ($0.id, $0.name, $0.notchSize != nil) }
     }
 }
+
+#if DEBUG
+public extension IslandFeature {
+    /// 개발용 스냅샷: 노치 화면에서 펼친 아일랜드(지정한 탭)를 데스크톱 배경 위에 그린 뷰.
+    func snapshotView(tab: IslandTab) -> AnyView {
+        let geometry = IslandGeometry(screenFrame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+                                      notch: CGSize(width: 185, height: 32), menuBarHeight: 32, placement: .overMenuBar)
+        let model = IslandViewModel(geometry: geometry, nowPlaying: nowPlaying)
+        model.mode = .expanded
+        model.tab = tab
+        return AnyView(ZStack(alignment: .top) {
+            LinearGradient(colors: [Color(nsColor: .controlAccentColor).opacity(0.35), Color(nsColor: .windowBackgroundColor)],
+                           startPoint: .top, endPoint: .bottom)
+            Rectangle().fill(.bar).frame(height: 32)
+            IslandView(model: model).frame(height: geometry.size(for: .expanded).height + 10)
+        })
+    }
+}
+#endif

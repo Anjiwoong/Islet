@@ -75,7 +75,7 @@ final class IslandGeometryTests: XCTestCase {
         XCTAssertEqual(active.midX, idle.midX, accuracy: 0.5)
         let expanded = notched.frame(for: .expanded)
         XCTAssertEqual(expanded.maxY, 982)
-        XCTAssertEqual(expanded.height, 150 + 32) // 노치 아래로 내용
+        XCTAssertEqual(expanded.height, 186 + 32) // 노치 아래로 내용
     }
 
     func testExternalScreenBelowMenuBar() {
@@ -88,7 +88,7 @@ final class IslandGeometryTests: XCTestCase {
         XCTAssertEqual(f.maxY, 1440 - 25 - 6)
         XCTAssertEqual(f.height, 28)
         XCTAssertEqual(g.frame(for: .expanded).maxY, f.maxY) // 펼쳐도 위쪽 가장자리는 그대로
-        XCTAssertEqual(g.frame(for: .expanded).height, 150)
+        XCTAssertEqual(g.frame(for: .expanded).height, 186)
     }
 
     func testExternalScreenOverMenuBarLooksLikeNotch() {
@@ -104,7 +104,7 @@ final class IslandGeometryTests: XCTestCase {
         // 펼쳐도 위에 붙은 채 아래로 자란다
         let e = g.frame(for: .expanded)
         XCTAssertEqual(e.maxY, 2160)
-        XCTAssertEqual(e.height, 150 + 30)
+        XCTAssertEqual(e.height, 186 + 30)
         XCTAssertEqual(e.midX, 960, accuracy: 0.5)
         // 메뉴바 자동 숨김(0)이어도 최소 높이
         let hidden = IslandGeometry(screenFrame: g.screenFrame, notch: nil, menuBarHeight: 0, placement: .overMenuBar)
@@ -264,5 +264,12 @@ final class IslandScreenSelectionTests: XCTestCase {
         // 사용자가 외장 모니터를 직접 켰으면 그대로 표시 (이벤트 전용 아님)
         XCTAssertEqual(IslandScreenPlan.make(screens: screens, isEnabled: { $0.id == "4K" }, eventsFallback: true),
                        IslandScreenPlan(screenIDs: ["4K"], eventsOnlyID: nil))
+    }
+}
+
+final class IslandTabTests: XCTestCase {
+    func testPreferredTabFollowsPlayback() {
+        XCTAssertEqual(IslandTab.preferred(isPlaying: true), .music)
+        XCTAssertEqual(IslandTab.preferred(isPlaying: false), .tools)
     }
 }

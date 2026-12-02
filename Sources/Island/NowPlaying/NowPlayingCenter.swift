@@ -99,3 +99,10 @@ public final class NowPlayingCenter: ObservableObject {
         }
     }
 }
+
+#if DEBUG
+extension NowPlayingCenter {
+    /// 개발용 스냅샷에서 가짜 재생 정보를 넣는다.
+    public func setPreview(_ info: NowPlayingInfo?) { self.info = info }
+}
+#endif

@@ -31,7 +31,7 @@ enum Snapshot {
                 window.titleVisibility = .hidden
                 [.closeButton, .miniaturizeButton, .zoomButton].forEach { window.standardWindowButton($0)?.isHidden = true }
             }
-            window.contentView = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
+            window.contentView = NSHostingView(rootView: view.frame(width: size.width, height: size.height).ignoresSafeArea())
             window.setFrameOrigin(CGPoint(x: -20_000, y: -20_000))
             window.orderFrontRegardless()
             // 비동기로 그려지는 부분(List, 아이콘)을 위해 런루프를 조금 돌린다.

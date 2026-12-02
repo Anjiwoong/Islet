@@ -8,7 +8,10 @@ final class IslandViewModel: ObservableObject {
     @Published var mode: IslandGeometry.Mode = .collapsed(hasActivity: false)
     @Published var event: IsletEvent?
     @Published var showMusic = true
+    /// 펼친 상태의 탭.
+    @Published var tab: IslandTab = .music
     let nowPlaying: NowPlayingCenter
+    let tools = QuickTools.shared
     var onTap: (() -> Void)?
 
     init(geometry: IslandGeometry, nowPlaying: NowPlayingCenter) {
@@ -18,6 +21,17 @@ final class IslandViewModel: ObservableObject {
 
     var size: CGSize { geometry.size(for: mode) }
     var music: NowPlayingInfo? { showMusic ? nowPlaying.info : nil }
+}
+
+/// 펼친 아일랜드의 탭.
+public enum IslandTab: String, CaseIterable, Sendable {
+    case music, tools
+
+    var title: String { self == .music ? "음악" : "도구" }
+    var symbol: String { self == .music ? "music.note" : "square.grid.2x2" }
+
+    /// 펼칠 때 기본 탭: 재생 중이면 음악, 아니면 도구.
+    public static func preferred(isPlaying: Bool) -> IslandTab { isPlaying ? .music : .tools }
 }
 
 struct IslandView: View {
@@ -45,6 +59,7 @@ struct IslandView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(.spring(response: 0.35, dampingFraction: 0.82), value: model.mode)
         .animation(.easeInOut(duration: 0.2), value: model.event)
+        .animation(.easeInOut(duration: 0.18), value: model.tab)
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
     }
@@ -131,12 +146,33 @@ struct IslandView: View {
 
     // MARK: 펼침
 
-    @ViewBuilder
     private var expanded: some View {
+        VStack(spacing: 10) {
+            HStack {
+                IslandTabBar(tab: $model.tab)
+                Spacer()
+                KeepAwakePill(tools: model.tools)
+            }
+            Group {
+                switch model.tab {
+                case .music: musicTab
+                case .tools: IslandToolsTab(tools: model.tools)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .transition(.opacity)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 12)
+    }
+
+    @ViewBuilder
+    private var musicTab: some View {
         if let music = model.music {
             VStack(spacing: 10) {
                 HStack(spacing: 12) {
-                    artwork(size: 64, radius: 10)
+                    artwork(size: 56, radius: 10)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(music.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                         Text([music.artist, music.album].compactMap { $0 }.joined(separator: " — "))
@@ -150,6 +186,7 @@ struct IslandView: View {
                         }
                     }
                     Spacer(minLength: 0)
+                    EqualizerBars(isPlaying: music.isPlaying).frame(width: 16, height: 14)
                 }
                 ProgressRow(info: music) { nowPlaying.seek(to: $0) }
                 HStack(spacing: 28) {
@@ -158,17 +195,14 @@ struct IslandView: View {
                     controlButton("forward.fill") { nowPlaying.send(.nextTrack) }
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
         } else {
             VStack(spacing: 6) {
-                Image(systemName: "music.note").font(.system(size: 24)).foregroundStyle(.white.opacity(0.5))
+                Image(systemName: "music.note").font(.system(size: 22)).foregroundStyle(.white.opacity(0.5))
                 Text("재생 중인 음악 없음").font(.system(size: 13, weight: .medium))
                 Text("Apple Music·Spotify·브라우저 등에서 재생하면 여기에 표시됩니다.")
                     .font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(12)
         }
     }
 
