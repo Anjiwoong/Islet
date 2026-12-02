@@ -196,6 +196,7 @@ struct IslandToolsTab: View {
         case .uninstaller: smallTile("앱 삭제", symbol: "trash", tint: .red) { tools.openSettings(page: "uninstaller") }
         case .appSettings: smallTile("앱별 설정", symbol: "square.grid.2x2", tint: .blue) { tools.openSettings(page: "apps") }
         case .settings: smallTile("설정", symbol: "gearshape.fill", tint: .gray) { tools.openSettings() }
+        case .systemStatus: smallTile("시스템 상태", detail: "CPU·메모리·네트워크", symbol: tile.symbol, tint: tile.tint) { tools.onShowSystemStatus() }
         }
     }
 

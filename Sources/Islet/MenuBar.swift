@@ -129,6 +129,8 @@ struct MenuBarPanel: View {
     let requiredPermissions: [Permission]
 
     @ObservedObject var layout = QuickLayoutStore.shared
+    /// '시스템 상태' 타일을 눌러 펼쳤을 때만 측정·표시.
+    @State private var showSystem = false
 
     var body: some View {
         VStack(spacing: 8) {
@@ -142,6 +144,10 @@ struct MenuBarPanel: View {
                         if tiles.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
                     }
                 }
+            }
+            if showSystem && layout.values.panelTiles.isEnabled(.systemStatus) {
+                SystemStatsView(style: .panel)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
             if let info = nowPlaying.info {
                 nowPlayingTile(info)
@@ -181,12 +187,16 @@ struct MenuBarPanel: View {
             mediumTile(tile, subtitle: "단축키·입력기") { tools.openSettings(page: "apps") }
         case .settings:
             mediumTile(tile, subtitle: "Islet 설정") { tools.openSettings() }
+        case .systemStatus:
+            mediumTile(tile, subtitle: showSystem ? "눌러서 닫기" : "눌러서 보기", active: showSystem) {
+                withAnimation(.easeInOut(duration: 0.18)) { showSystem.toggle() }
+            }
         }
     }
 
-    private func mediumTile(_ tile: QuickTile, subtitle: String, action: @escaping () -> Void) -> some View {
+    private func mediumTile(_ tile: QuickTile, subtitle: String, active: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Tile {
+            Tile(highlighted: active) {
                 HStack(spacing: 10) {
                     CircleIcon(symbol: tile.symbol, tint: tile.tint)
                     VStack(alignment: .leading, spacing: 1) {
@@ -332,6 +342,8 @@ struct MenuBarPanel: View {
 /// 패널 안의 둥근 타일.
 private struct Tile<Content: View>: View {
     var padding: CGFloat = 10
+    /// 펼쳐 둔 타일(시스템 상태 등) 강조.
+    var highlighted = false
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -339,7 +351,8 @@ private struct Tile<Content: View>: View {
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.background.opacity(0.55), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(.separator.opacity(0.5), lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .strokeBorder(highlighted ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.separator.opacity(0.5)), lineWidth: highlighted ? 1.2 : 0.5))
             .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
     }
 }

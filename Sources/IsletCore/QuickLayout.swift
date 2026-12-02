@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 메뉴바 패널·아일랜드 도구 탭에 놓을 수 있는 타일.
 public enum QuickTile: String, Codable, CaseIterable, Sendable {
-    case keepAwake, clipboard, shelf, keyboardClean, inputSource, uninstaller, appSettings, settings
+    case keepAwake, clipboard, shelf, keyboardClean, inputSource, uninstaller, appSettings, settings, systemStatus
 
     public var title: String {
         switch self {
@@ -14,6 +14,7 @@ public enum QuickTile: String, Codable, CaseIterable, Sendable {
         case .uninstaller: "앱 삭제"
         case .appSettings: "앱별 설정"
         case .settings: "설정"
+        case .systemStatus: "시스템 상태"
         }
     }
 
@@ -27,6 +28,7 @@ public enum QuickTile: String, Codable, CaseIterable, Sendable {
         case .uninstaller: "앱 삭제 화면 열기"
         case .appSettings: "앱별 단축키·입력기 설정 열기"
         case .settings: "Islet 설정 열기"
+        case .systemStatus: "CPU·메모리·네트워크·디스크·배터리 (열었을 때만 측정)"
         }
     }
 
@@ -40,6 +42,7 @@ public enum QuickTile: String, Codable, CaseIterable, Sendable {
         case .uninstaller: "trash"
         case .appSettings: "square.grid.2x2"
         case .settings: "gearshape.fill"
+        case .systemStatus: "gauge.with.dots.needle.67percent"
         }
     }
 
@@ -53,18 +56,21 @@ public enum QuickTile: String, Codable, CaseIterable, Sendable {
         case .uninstaller: .red
         case .appSettings: .blue
         case .settings: .gray
+        case .systemStatus: .green
         }
     }
 
     /// 아일랜드 도구 탭에 놓을 수 있는 타일 (보관함은 아일랜드에 따로 탭이 있다).
-    public static let notchCandidates: [QuickTile] = [.keepAwake, .clipboard, .keyboardClean, .inputSource, .uninstaller, .appSettings, .settings]
+    public static let notchCandidates: [QuickTile] = [.keepAwake, .clipboard, .keyboardClean, .inputSource, .uninstaller, .appSettings, .settings,
+                                                      .systemStatus]
     /// 메뉴바 패널에 놓을 수 있는 타일 (설정·업데이트 확인·종료는 패널 아래 줄에 항상 있다).
-    public static let panelCandidates: [QuickTile] = [.keepAwake, .clipboard, .shelf, .keyboardClean, .inputSource, .uninstaller, .appSettings]
+    public static let panelCandidates: [QuickTile] = [.keepAwake, .clipboard, .shelf, .keyboardClean, .inputSource, .uninstaller, .appSettings,
+                                                      .systemStatus]
 }
 
 /// 펼친 아일랜드의 화면. 펼친 패널 둘레에 동그란 버튼으로 놓이며, 눌러서 패널 안 화면을 바꾼다.
 public enum IslandTabKind: String, Codable, CaseIterable, Sendable {
-    case music, tools, shelf, screenshots, alerts
+    case music, tools, shelf, screenshots, alerts, system
 
     public var title: String {
         switch self {
@@ -73,6 +79,7 @@ public enum IslandTabKind: String, Codable, CaseIterable, Sendable {
         case .shelf: "보관함"
         case .screenshots: "스크린샷"
         case .alerts: "알림"
+        case .system: "시스템"
         }
     }
 
@@ -83,6 +90,7 @@ public enum IslandTabKind: String, Codable, CaseIterable, Sendable {
         case .shelf: "tray.full.fill"
         case .screenshots: "camera.viewfinder"
         case .alerts: "bell.fill"
+        case .system: "gauge.with.dots.needle.67percent"
         }
     }
 
@@ -189,13 +197,14 @@ public final class QuickLayoutStore: ObservableObject {
             notchTiles: LayoutList([.init(id: .keepAwake, enabled: true), .init(id: .clipboard, enabled: true),
                                     .init(id: .keyboardClean, enabled: true), .init(id: .inputSource, enabled: false),
                                     .init(id: .uninstaller, enabled: false), .init(id: .appSettings, enabled: false),
-                                    .init(id: .settings, enabled: false)]),
+                                    .init(id: .settings, enabled: false), .init(id: .systemStatus, enabled: false)]),
             panelTiles: LayoutList([.init(id: .keepAwake, enabled: true), .init(id: .clipboard, enabled: true),
                                     .init(id: .shelf, enabled: true), .init(id: .keyboardClean, enabled: true),
                                     .init(id: .inputSource, enabled: false), .init(id: .uninstaller, enabled: false),
-                                    .init(id: .appSettings, enabled: false)]),
+                                    .init(id: .appSettings, enabled: false), .init(id: .systemStatus, enabled: false)]),
             islandTabs: LayoutList([.init(id: .music, enabled: true), .init(id: .tools, enabled: true), .init(id: .shelf, enabled: true),
-                                    .init(id: .screenshots, enabled: true), .init(id: .alerts, enabled: true)]))
+                                    .init(id: .screenshots, enabled: true), .init(id: .alerts, enabled: true),
+                                    .init(id: .system, enabled: false)]))
 
         func normalized() -> Values {
             let d = Values.defaults

@@ -48,15 +48,18 @@ final class IslandViewModel: ObservableObject {
     /// 펼친 아일랜드 화면(둘레 버튼): 노치 구성에서 켠 것을 그 순서대로.
     /// 보관함은 기능을 켰을 때만, 스크린샷·알림은 담긴 것이 있을 때만.
     var tabs: [IslandTab] {
-        let result: [IslandTab] = layout.values.islandTabs.enabledIDs.compactMap { kind in
+        var result: [IslandTab] = layout.values.islandTabs.enabledIDs.compactMap { kind in
             switch kind {
             case .music: .music
             case .tools: .tools
             case .shelf: shelfEnabled ? .shelf : nil
             case .screenshots: screenshotsEnabled && (isPreview || !screenshots.shots.isEmpty) ? .screenshots : nil
             case .alerts: isPreview || !inbox.items.isEmpty ? .alerts : nil
+            case .system: .system
             }
         }
+        // 도구 탭의 '시스템 상태' 타일로 연 경우: 버튼을 켜 두지 않았어도 보는 동안은 둘레에 둔다.
+        if tab == .system, !result.contains(.system) { result.append(.system) }
         return result.isEmpty ? [.tools] : result
     }
 
@@ -79,7 +82,7 @@ final class IslandViewModel: ObservableObject {
 
 /// 펼친 아일랜드의 화면 (노치 구성의 IslandTabKind 와 1:1).
 public enum IslandTab: String, CaseIterable, Sendable {
-    case music, tools, shelf, screenshots, alerts
+    case music, tools, shelf, screenshots, alerts, system
 
     var kind: IslandTabKind { IslandTabKind(rawValue: rawValue) ?? .tools }
     var title: String { kind.title }
@@ -311,6 +314,7 @@ struct IslandView: View {
                 case .shelf: IslandShelfTab(shelf: model.shelf, isDropTargeted: model.isDropTargeted)
                 case .screenshots: IslandScreenshotsTab(store: model.screenshots)
                 case .alerts: IslandAlertsTab(inbox: model.inbox)
+                case .system: SystemStatsView(style: .island)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

@@ -50,6 +50,7 @@ public final class IslandFeature: IsletFeature {
             return self.mirror.close(bannerID: id)
         }
         inbox.onOpen = { [weak self] item in self?.open(item) }
+        QuickTools.shared.onShowSystemStatus = { [weak self] in self?.manager.showTab(.system) }
         screenshots.onNewShot = { shot in
             IsletEvents.post(IsletEvent(kind: .screenshot, symbol: "camera.viewfinder", title: "스크린샷",
                                         detail: "눌러서 보기 · 끌어서 놓기", duration: 4.5, imagePath: shot.path))

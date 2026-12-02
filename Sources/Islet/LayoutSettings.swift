@@ -93,6 +93,7 @@ struct NotchLayoutView: View {
         case .shelf: "노치로 끌어 온 파일 (설정 › 아일랜드에서 보관함을 켰을 때)"
         case .screenshots: "최근 스크린샷 (찍은 것이 있을 때만 보임)"
         case .alerts: "받은 다른 앱 알림을 앱별로 (받은 것이 있을 때만 보임)"
+        case .system: "CPU·메모리·네트워크·디스크·배터리 (보는 동안만 측정)"
         }
     }
 }

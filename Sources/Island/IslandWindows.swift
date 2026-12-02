@@ -362,6 +362,11 @@ final class IslandManager {
         return true
     }
 
+    /// 지금 펼쳐 둔 아일랜드의 화면 바꾸기 (도구 탭의 '시스템 상태' 타일).
+    func showTab(_ tab: IslandTab) {
+        for controller in controllers.values where controller.isExpanded { controller.model.tab = tab }
+    }
+
     /// 펼친 아일랜드를 모두 접는다 (알림 목록에서 앱을 열었을 때).
     func collapseAll() {
         controllers.values.forEach { $0.setExpanded(false) }

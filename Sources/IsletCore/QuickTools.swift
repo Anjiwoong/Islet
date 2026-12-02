@@ -54,6 +54,8 @@ public final class QuickTools: ObservableObject {
     public var onCheckForUpdates: () -> Void = {}
     public var onOpenClipboard: () -> Void = {}
     public var onOpenShelf: () -> Void = {}
+    /// 아일랜드 도구 탭의 '시스템 상태' 타일: 아일랜드를 시스템 화면으로.
+    public var onShowSystemStatus: () -> Void = {}
     /// 기능 화면을 열 때 패널을 닫는 등 앱이 끼워 넣을 일.
     public var onWillNavigate: () -> Void = {}
 
