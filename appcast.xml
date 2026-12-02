@@ -1,0 +1,48 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+  <channel>
+    <title>Islet</title>
+    <link>https://github.com/Anjiwoong/Islet</link>
+    <description>Islet 업데이트</description>
+    <language>ko</language>
+    <item>
+      <title>Islet 1.1.0</title>
+      <pubDate>Wed, 02 Dec 2026 07:53:38 GMT</pubDate>
+      <sparkle:version>2</sparkle:version>
+      <sparkle:shortVersionString>1.1.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:fullReleaseNotesLink>https://github.com/Anjiwoong/Islet/releases/tag/v1.1.0</sparkle:fullReleaseNotesLink>
+      <description>&lt;p&gt;Islet 1.1.0 — 노치가 더 많은 일을 합니다.&lt;/p&gt;
+&lt;p&gt;알림을 모아 두고, 파일을 잠깐 맡기고, 복사한 것과 자주 쓰는 문장을 바로 꺼내 쓰세요. 이번 버전부터는 새 버전이 나오면 앱이 알아서 알려 줍니다.&lt;/p&gt;
+&lt;h3&gt;노치에서&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;알림 목록 — 받은 알림이 앱별로 모이고, 안 읽은 배지와 함께 하나씩·앱별·전체로 정리합니다. 보낸 앱을 열어 확인하면 노치에서도 알아서 지워집니다.&lt;/li&gt;
+&lt;li&gt;파일 보관함 — 파일을 노치로 끌어다 놓으면 담아 두고, 필요할 때 다시 끌어 씁니다.&lt;/li&gt;
+&lt;li&gt;스크린샷 미리보기 — 찍자마자 노치에 썸네일이 뜨고, 크게 보기·끌어 놓기·복사·삭제를 바로 합니다.&lt;/li&gt;
+&lt;li&gt;시스템 상태 — CPU·메모리·네트워크·디스크·배터리를 작은 그래프로 봅니다.&lt;/li&gt;
+&lt;li&gt;동그란 화면 버튼 — 펼친 아일랜드 둘레의 버튼으로 음악·도구·보관함·스크린샷·시스템·알림 화면을 오갑니다.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3&gt;새 도구&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;클립보드 기록 — ⌘⇧V 로 복사한 글·이미지·파일을 검색해 다시 붙여 넣습니다.&lt;/li&gt;
+&lt;li&gt;텍스트 스니펫 — ;thx 같은 약어를 치면 등록한 문장으로 바뀝니다. 한글 입력 중에도 동작합니다.&lt;/li&gt;
+&lt;li&gt;색상 추출 — ⌃⌥⌘C 로 화면의 색을 집어 HEX·RGB·HSL·SwiftUI·CSS 로 복사합니다.&lt;/li&gt;
+&lt;li&gt;앱별 볼륨 — 소리를 내는 앱마다 볼륨과 음소거를 따로 정합니다.&lt;/li&gt;
+&lt;li&gt;메뉴바 정리 — 구분선 왼쪽의 메뉴바 아이콘을 숨겼다 펼칩니다.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3&gt;내 방식대로&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;노치·메뉴바 구성 — 화면 버튼과 패널 타일을 켜고 끄고 끌어서 순서를 바꾸고, 실시간 미리보기로 확인합니다.&lt;/li&gt;
+&lt;li&gt;첫 실행 안내 — 기능 소개와 권한 설정을 한 단계씩 안내합니다.&lt;/li&gt;
+&lt;li&gt;자동 업데이트 — 하루 한 번 새 버전을 확인하고 설치할지 묻습니다.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3&gt;설치&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;Islet.zip 을 내려받아 압축을 풀고 Islet.app 을 응용 프로그램 폴더로 옮긴 뒤, 처음 한 번은 오른쪽 클릭 → 열기로 엽니다.&lt;/li&gt;
+&lt;li&gt;1.0.0 에는 업데이트 기능이 없어 이번 한 번은 직접 설치해야 합니다. 다음 버전부터는 자동으로 안내합니다.&lt;/li&gt;
+&lt;li&gt;요구 사항: Apple Silicon, macOS 14 이상 (앱별 볼륨은 macOS 14.2 이상).&lt;/li&gt;
+&lt;/ul&gt;</description>
+      <enclosure url="https://github.com/Anjiwoong/Islet/releases/download/v1.1.0/Islet.zip" length="5501503" type="application/octet-stream" sparkle:edSignature="i96gOL6XhITBLtZuqLz4Baa8BzaemX1wU4BLOl2UvXMbuWjc4z1FFUOvSAnFSZNml/uhAI1ZdRm9lGJ0b7X5Cw==" />
+    </item>
+  </channel>
+</rss>

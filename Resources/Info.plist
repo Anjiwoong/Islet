@@ -4,33 +4,31 @@
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>ko</string>
+	<key>CFBundleDisplayName</key>
+	<string>Islet</string>
 	<key>CFBundleExecutable</key>
 	<string>Islet</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIconName</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.islet.app</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
 	<string>Islet</string>
-	<key>CFBundleDisplayName</key>
-	<string>Islet</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
-	<key>CFBundleIconFile</key>
-	<string>AppIcon</string>
-	<key>CFBundleIconName</key>
-	<string>AppIcon</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.0</string>
+	<string>1.1.0</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
-	<key>LSMinimumSystemVersion</key>
-	<string>14.0</string>
+	<string>2</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
 	<key>LSUIElement</key>
-	<true/>
-	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>다이내믹 아일랜드에 음악 앱의 재생 정보를 표시하고 재생을 제어하기 위해 필요합니다 (시스템 재생 정보를 읽을 수 없을 때만 사용).</string>
@@ -38,15 +36,17 @@
 	<string>앱별 볼륨을 조절하기 위해 그 앱의 소리를 받아 볼륨을 바꿔 다시 내보냅니다. 소리는 저장하거나 보내지 않습니다.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>AirPods 등 블루투스 기기가 연결·해제될 때 다이내믹 아일랜드에 표시하기 위해 필요합니다.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
 	<key>SUFeedURL</key>
 	<string>https://github.com/Anjiwoong/Islet/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>25BUFbjxOfTSwkK4r6xgtkKoU9Cnuo0n+Jq/I2qg9Sk=</string>
-	<key>SUEnableAutomaticChecks</key>
-	<true/>
 	<key>SUScheduledCheckInterval</key>
 	<integer>86400</integer>
-	<key>NSPrincipalClass</key>
-	<string>NSApplication</string>
 </dict>
 </plist>
