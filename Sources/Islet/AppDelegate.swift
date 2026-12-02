@@ -38,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var menuBar: MenuBarController!
     private lazy var settingsWindow = SettingsWindowController(features: features)
+    private lazy var onboarding = OnboardingWindowController(openSettings: { [weak self] in self?.showSettings(page: "general") })
     private let tools = QuickTools.shared
     private var cancellables: Set<AnyCancellable> = []
 
@@ -46,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ProcessInfo.processInfo.disableAutomaticTermination("Islet 은 메뉴바에 상주하는 앱입니다")
         ProcessInfo.processInfo.disableSuddenTermination()
         general.permissionUsage = Self.permissionUsage(features)
+        general.onShowOnboarding = { [weak self] in self?.onboarding.show() }
         connectQuickTools()
         if let dir = Snapshot.directory {
             renderSnapshots(to: dir)
@@ -64,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let appPath = note.userInfo?[IsletSettingsNavigation.appPathKey] as? String
             MainActor.assumeIsolated { self?.showSettings(page: page, appPath: appPath) }
         }
+        onboarding.showIfNeeded()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -154,6 +157,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Snapshot.render(SettingsRootView(features: features, router: router), size: CGSize(width: 880, height: 600),
                             name: "settings-\(page)", to: dir)
         }
+        // 첫 실행 안내: 환영 · 기능 소개 · 권한 · 완료.
+        let onboardingModel = OnboardingModel()
+        for (name, steps) in [("welcome", 0), ("feature", 1), ("permission", 4), ("done", onboardingModel.flow.steps.count - 1)] {
+            onboardingModel.restart()
+            for _ in 0..<steps { onboardingModel.flow.next() }
+            Snapshot.render(OnboardingView(model: onboardingModel), size: OnboardingView.size, name: "onboarding-\(name)", to: dir)
+        }
         // 메뉴바 패널: 잠자기 방지 2시간 켠 상태로.
         tools.keepAwakeActive = true
         tools.keepAwakeSelection = tools.keepAwakeDurations[2]
@@ -200,6 +210,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for permission in feature.requiredPermissions { usage[permission, default: []].append(feature.title) }
         }
         usage[.screenRecording, default: []].append("앱 스위처 창 미리보기 (선택)")
+        usage[.inputMonitoring, default: []].append(contentsOf: ["키보드 청소 · 앱 스위처 키 입력 감지 (선택)"])
+        usage[.bluetooth, default: []].append("아일랜드 기기 연결 알림 (선택)")
         return usage
     }
 }

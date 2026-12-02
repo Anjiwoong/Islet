@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Combine
+import CoreBluetooth
 import CoreGraphics
 import SwiftUI
 
@@ -10,11 +11,17 @@ public enum Permission: String, CaseIterable, Sendable {
     case accessibility
     /// 화면 기록 — 창 썸네일, 다른 앱 창 제목(CGWindowList).
     case screenRecording
+    /// 입력 모니터링 — 키 입력 감지(CGEventTap listen).
+    case inputMonitoring
+    /// 블루투스 — 기기 연결·해제 알림.
+    case bluetooth
 
     public var title: String {
         switch self {
         case .accessibility: "손쉬운 사용"
         case .screenRecording: "화면 및 시스템 오디오 녹음"
+        case .inputMonitoring: "입력 모니터링"
+        case .bluetooth: "블루투스"
         }
     }
 
@@ -23,6 +30,8 @@ public enum Permission: String, CaseIterable, Sendable {
         switch self {
         case .accessibility: "hand.raised"
         case .screenRecording: "rectangle.dashed.badge.record"
+        case .inputMonitoring: "keyboard"
+        case .bluetooth: "dot.radiowaves.left.and.right"
         }
     }
 
@@ -31,6 +40,8 @@ public enum Permission: String, CaseIterable, Sendable {
         switch self {
         case .accessibility: AXIsProcessTrusted()
         case .screenRecording: CGPreflightScreenCaptureAccess()
+        case .inputMonitoring: CGPreflightListenEventAccess()
+        case .bluetooth: CBManager.authorization == .allowedAlways
         }
     }
 
@@ -44,6 +55,11 @@ public enum Permission: String, CaseIterable, Sendable {
             return AXIsProcessTrustedWithOptions(options)
         case .screenRecording:
             return CGRequestScreenCaptureAccess()
+        case .inputMonitoring:
+            return CGRequestListenEventAccess()
+        case .bluetooth:
+            BluetoothAuthorizationRequester.shared.request()
+            return CBManager.authorization == .allowedAlways
         }
     }
 
@@ -52,9 +68,30 @@ public enum Permission: String, CaseIterable, Sendable {
         let anchor = switch self {
         case .accessibility: "Privacy_Accessibility"
         case .screenRecording: "Privacy_ScreenCapture"
+        case .inputMonitoring: "Privacy_ListenEvent"
+        case .bluetooth: "Privacy_Bluetooth"
         }
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") {
             NSWorkspace.shared.open(url)
+        }
+    }
+}
+
+/// 블루투스 권한 대화상자 띄우기: CBCentralManager 를 만들면 (아직 결정 전일 때) 시스템이 묻는다.
+/// 메인 스레드를 막지 않도록 IOBluetooth 대신 CoreBluetooth 를 쓰고, 결과가 나올 때까지 관리자를 붙잡아 둔다.
+@MainActor
+final class BluetoothAuthorizationRequester: NSObject, CBCentralManagerDelegate {
+    static let shared = BluetoothAuthorizationRequester()
+    private var manager: CBCentralManager?
+
+    func request() {
+        guard CBManager.authorization == .notDetermined, manager == nil else { return }
+        manager = CBCentralManager(delegate: self, queue: .main, options: [CBCentralManagerOptionShowPowerAlertKey: false])
+    }
+
+    nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        MainActor.assumeIsolated {
+            if CBManager.authorization != .notDetermined { manager = nil }
         }
     }
 }

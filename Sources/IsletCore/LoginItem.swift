@@ -79,6 +79,8 @@ public final class GeneralFeature: NSObject, IsletFeature {
     public let loginItem: LoginItemController
     /// 권한 → 그 권한을 쓰는 기능 이름 (설정 '일반' 페이지의 권한 표). 앱이 채운다.
     public var permissionUsage: [Permission: [String]] = [:]
+    /// '첫 실행 안내 다시 보기' (앱이 연결).
+    public var onShowOnboarding: () -> Void = {}
 
     public init(loginItem: LoginItemController? = nil) {
         self.loginItem = loginItem ?? LoginItemController()
@@ -90,7 +92,8 @@ public final class GeneralFeature: NSObject, IsletFeature {
     }
 
     public func makeSettingsView() -> AnyView {
-        AnyView(GeneralSettingsView(loginItem: loginItem, permissionUsage: permissionUsage))
+        AnyView(GeneralSettingsView(loginItem: loginItem, permissionUsage: permissionUsage,
+                                    showOnboarding: { [weak self] in self?.onShowOnboarding() }))
     }
 
     public func makeMenuItems() -> [NSMenuItem] {
@@ -110,6 +113,7 @@ public final class GeneralFeature: NSObject, IsletFeature {
 struct GeneralSettingsView: View {
     @ObservedObject var loginItem: LoginItemController
     let permissionUsage: [Permission: [String]]
+    let showOnboarding: () -> Void
     @ObservedObject private var permissions = PermissionMonitor.shared
     private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
@@ -144,6 +148,14 @@ struct GeneralSettingsView: View {
                 if !LoginItemController.isInstalledInApplications {
                     Text("지금 실행 중인 Islet 은 /Applications 밖에 있습니다. scripts/install.sh 로 설치한 /Applications/Islet.app 에서 설정하세요.")
                         .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Section {
+                LabeledContent {
+                    Button("다시 보기", action: showOnboarding)
+                } label: {
+                    Text("첫 실행 안내")
+                    Text("기능 소개와 권한 설정을 처음부터 다시 봅니다.").font(.caption).foregroundStyle(.secondary)
                 }
             }
             Section("권한") {
