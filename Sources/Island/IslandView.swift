@@ -16,14 +16,17 @@ final class IslandViewModel: ObservableObject {
     @Published var isDropTargeted = false
     let nowPlaying: NowPlayingCenter
     let shelf: ShelfStore
+    /// 탭 표시·순서 (설정 › 노치 구성).
+    let layout: QuickLayoutStore
     let tools = QuickTools.shared
     var inbox = NotificationInbox()
     var onTap: (() -> Void)?
 
-    init(geometry: IslandGeometry, nowPlaying: NowPlayingCenter, shelf: ShelfStore) {
+    init(geometry: IslandGeometry, nowPlaying: NowPlayingCenter, shelf: ShelfStore, layout: QuickLayoutStore? = nil) {
         self.geometry = geometry
         self.nowPlaying = nowPlaying
         self.shelf = shelf
+        self.layout = layout ?? .shared
     }
 
     var size: CGSize { geometry.size(for: mode) }
@@ -33,12 +36,31 @@ final class IslandViewModel: ObservableObject {
     /// 접힌 상태에서 노치 양옆을 넓힐 일이 있는지 (재생 중이거나 보관 중).
     var hasCollapsedActivity: Bool { music?.isPlaying == true || shelfCount > 0 }
 
-    /// 펼친 아일랜드 탭 (보관함은 켰을 때, 알림은 받은 게 있을 때).
+    /// 펼친 아일랜드 탭: 노치 구성에서 켠 탭을 그 순서대로 (보관함은 기능을 켰을 때만), 받은 알림이 있으면 '알림'을 끝에.
     var tabs: [IslandTab] {
-        var result: [IslandTab] = [.music, .tools]
-        if shelfEnabled { result.append(.shelf) }
+        var result: [IslandTab] = layout.values.islandTabs.enabledIDs.compactMap { kind in
+            switch kind {
+            case .music: .music
+            case .tools: .tools
+            case .shelf: shelfEnabled ? .shelf : nil
+            }
+        }
+        if result.isEmpty { result = [.tools] }
         if !inbox.items.isEmpty { result.append(.alerts) }
         return result
+    }
+
+    /// 지금 보여 줄 탭 (선택한 탭이 꺼졌으면 첫 탭).
+    var visibleTab: IslandTab {
+        let list = tabs
+        return list.contains(tab) ? tab : (list.first ?? .tools)
+    }
+
+    /// 펼칠 때 고를 탭: 알림 → 음악(재생 중) → 도구 순으로 원하되, 꺼 둔 탭이면 첫 탭.
+    func preferredTab() -> IslandTab {
+        let wanted = IslandTab.preferred(isPlaying: music?.isPlaying == true, recentAlert: inbox.hasRecentArrival())
+        let list = tabs
+        return list.contains(wanted) ? wanted : (list.first ?? .tools)
     }
 }
 
@@ -74,11 +96,13 @@ struct IslandView: View {
     @ObservedObject var model: IslandViewModel
     @ObservedObject var nowPlaying: NowPlayingCenter
     @ObservedObject var shelf: ShelfStore
+    @ObservedObject var layout: QuickLayoutStore
 
     init(model: IslandViewModel) {
         self.model = model
         self.nowPlaying = model.nowPlaying
         self.shelf = model.shelf
+        self.layout = model.layout
     }
 
     var body: some View {
@@ -255,7 +279,7 @@ struct IslandView: View {
             topStrip
                 .frame(height: g.collapsedHeight)
             Group {
-                switch model.tab {
+                switch model.visibleTab {
                 case .music: musicTab
                 case .tools: IslandToolsTab(tools: model.tools)
                 case .shelf: IslandShelfTab(shelf: model.shelf, isDropTargeted: model.isDropTargeted)
@@ -276,7 +300,7 @@ struct IslandView: View {
         let gap = g.attachedToTop ? (g.notch?.width ?? IslandGeometry.virtualNotchWidth) : 0
         return HStack(spacing: 0) {
             HStack {
-                IslandTabBar(tab: $model.tab, tabs: model.tabs, compact: g.collapsedHeight < 30)
+                IslandTabBar(tab: Binding(get: { model.visibleTab }, set: { model.tab = $0 }), tabs: model.tabs, compact: g.collapsedHeight < 30)
                 Spacer(minLength: 0)
             }
             .padding(.leading, IslandGeometry.topFlare + 12)

@@ -64,7 +64,7 @@ enum SettingsLayout {
         ["general"],
         ["apps", "inputSource", "window", "appSwitcher"],
         ["uninstaller", "keepAwake", "keyboardClean", "clipboard"],
-        ["island"],
+        ["island", "notchLayout", "menuBarLayout"],
     ]
 
     /// 사이드바 아이콘 바탕색.
@@ -80,6 +80,8 @@ enum SettingsLayout {
         case "keyboardClean": .teal
         case "clipboard": .purple
         case "island": Color(white: 0.12)
+        case "notchLayout": Color(white: 0.3)
+        case "menuBarLayout": .mint
         default: .gray
         }
     }

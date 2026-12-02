@@ -96,6 +96,13 @@ final class IslandWindowController {
         if !enabled && model.tab == .shelf { model.tab = .tools }
     }
 
+    /// 메뉴바 패널 등에서 보관함 열기: 고정 펼침 + 보관함 탭.
+    func showShelf() {
+        isPinned = true
+        model.tab = model.tabs.contains(.shelf) ? .shelf : model.preferredTab()
+        model.mode = .expanded
+    }
+
     // MARK: 파일 끌어오기
 
     private func dragEntered() {
@@ -217,8 +224,7 @@ final class IslandWindowController {
 
     /// 펼칠 때 탭 고르기: 음악이 재생 중이면 음악, 아니면 도구.
     private func expand() {
-        model.tab = IslandTab.preferred(isPlaying: model.music?.isPlaying == true,
-                                        recentAlert: model.inbox.hasRecentArrival())
+        model.tab = model.preferredTab()
         model.mode = .expanded
     }
 }
@@ -326,6 +332,17 @@ final class IslandManager {
             controllers[screen.id]?.refreshCollapsed()
         }
         updateFullscreen()
+    }
+
+    /// 보관함 탭을 펼친다 (노치 화면 우선). 띄운 아일랜드가 없으면 false.
+    @discardableResult
+    func showShelf() -> Bool {
+        let screens = IslandScreen.all()
+        let candidates = controllers.values.filter { !$0.eventsOnly }
+        let preferred = candidates.first { c in screens.first { $0.id == c.screenID }?.notchSize != nil } ?? candidates.first
+        guard let controller = preferred else { return false }
+        controller.showShelf()
+        return true
     }
 
     /// 곡 정보·보관함 개수가 바뀌면 접힌 모양(활동 표시 유무)을 갱신.

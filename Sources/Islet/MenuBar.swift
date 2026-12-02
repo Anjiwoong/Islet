@@ -128,17 +128,20 @@ struct MenuBarPanel: View {
     /// 권한 → 그 권한이 꼭 필요한 기능 수 (빠진 권한 요약용).
     let requiredPermissions: [Permission]
 
+    @ObservedObject var layout = QuickLayoutStore.shared
+
     var body: some View {
         VStack(spacing: 8) {
             header
-            keepAwakeTile
-            HStack(spacing: 8) {
-                keyboardCleanTile
-                inputSourceTile
-            }
-            HStack(spacing: 8) {
-                smallTile("앱 삭제", symbol: "trash", tint: .red) { tools.openSettings(page: "uninstaller") }
-                smallTile("앱별 설정", symbol: "square.grid.2x2", tint: .blue) { tools.openSettings(page: "apps") }
+            ForEach(QuickTileGrouping.panelRows(layout.values.panelTiles.enabledIDs), id: \.self) { row in
+                switch row {
+                case .wide: keepAwakeTile
+                case .pair(let tiles):
+                    HStack(spacing: 8) {
+                        ForEach(tiles, id: \.self) { tile($0) }
+                        if tiles.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+                    }
+                }
             }
             if let info = nowPlaying.info {
                 nowPlayingTile(info)
@@ -160,6 +163,41 @@ struct MenuBarPanel: View {
             }
             .opacity(0)
         }
+    }
+
+    @ViewBuilder
+    private func tile(_ tile: QuickTile) -> some View {
+        switch tile {
+        case .keepAwake: keepAwakeTile
+        case .keyboardClean: keyboardCleanTile
+        case .inputSource: inputSourceTile
+        case .clipboard:
+            mediumTile(tile, subtitle: tools.clipboardDetail(emptyText: "\(tools.clipboardShortcut) 로 열기")) { tools.openClipboard() }
+        case .shelf:
+            mediumTile(tile, subtitle: tools.shelfCount > 0 ? "\(tools.shelfCount)개 보관 중" : "비어 있음") { tools.openShelf() }
+        case .uninstaller:
+            mediumTile(tile, subtitle: "앱과 남은 파일") { tools.openSettings(page: "uninstaller") }
+        case .appSettings:
+            mediumTile(tile, subtitle: "단축키·입력기") { tools.openSettings(page: "apps") }
+        case .settings:
+            mediumTile(tile, subtitle: "Islet 설정") { tools.openSettings() }
+        }
+    }
+
+    private func mediumTile(_ tile: QuickTile, subtitle: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Tile {
+                HStack(spacing: 10) {
+                    CircleIcon(symbol: tile.symbol, tint: tile.tint)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(tile.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                        Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     private var header: some View {
@@ -257,20 +295,6 @@ struct MenuBarPanel: View {
         }
         .buttonStyle(.plain)
         .help(tools.inputSourceName)
-    }
-
-    private func smallTile(_ title: String, symbol: String, tint: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Tile(padding: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-                        .frame(width: 22, height: 22).background(tint.gradient, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    Text(title).font(.system(size: 12.5, weight: .medium))
-                    Spacer(minLength: 0)
-                }
-            }
-        }
-        .buttonStyle(.plain)
     }
 
     private func nowPlayingTile(_ info: NowPlayingInfo) -> some View {

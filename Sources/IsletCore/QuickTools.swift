@@ -32,6 +32,12 @@ public final class QuickTools: ObservableObject {
     /// 현재 입력기의 짧은 표시 ("한", "A").
     @Published public var inputSourceLabel = "A"
     @Published public var inputSourceName = ""
+    /// 클립보드 기록 개수 (타일 부제목).
+    @Published public var clipboardCount = 0
+    /// 클립보드 기록 단축키 표시 ("⇧⌘V", 없으면 빈 문자열).
+    @Published public var clipboardShortcut = "⇧⌘V"
+    /// 파일 보관함에 담긴 개수.
+    @Published public var shelfCount = 0
 
     /// 패널·도구 탭에 보일 잠자기 방지 시간 선택지 (짧은 것부터).
     public var keepAwakeDurations: [Duration] = [
@@ -46,6 +52,8 @@ public final class QuickTools: ObservableObject {
     public var onToggleKeyboardClean: () -> Void = {}
     public var onToggleInputSource: () -> Void = {}
     public var onCheckForUpdates: () -> Void = {}
+    public var onOpenClipboard: () -> Void = {}
+    public var onOpenShelf: () -> Void = {}
     /// 기능 화면을 열 때 패널을 닫는 등 앱이 끼워 넣을 일.
     public var onWillNavigate: () -> Void = {}
 
@@ -67,6 +75,22 @@ public final class QuickTools: ObservableObject {
 
     public func toggleKeyboardClean() { onToggleKeyboardClean() }
     public func toggleInputSource() { onToggleInputSource() }
+
+    /// 클립보드 타일 부제목: "24개 · ⇧⌘V".
+    public func clipboardDetail(emptyText: String) -> String {
+        guard clipboardCount > 0 else { return emptyText.isEmpty ? "기록 열기" : emptyText }
+        return clipboardShortcut.isEmpty ? "\(clipboardCount)개" : "\(clipboardCount)개 · \(clipboardShortcut)"
+    }
+
+    public func openClipboard() {
+        onWillNavigate()
+        onOpenClipboard()
+    }
+
+    public func openShelf() {
+        onWillNavigate()
+        onOpenShelf()
+    }
 
     public func checkForUpdates() {
         onWillNavigate()

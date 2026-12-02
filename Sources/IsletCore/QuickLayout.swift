@@ -1,0 +1,241 @@
+import SwiftUI
+
+/// 메뉴바 패널·아일랜드 도구 탭에 놓을 수 있는 타일.
+public enum QuickTile: String, Codable, CaseIterable, Sendable {
+    case keepAwake, clipboard, shelf, keyboardClean, inputSource, uninstaller, appSettings, settings
+
+    public var title: String {
+        switch self {
+        case .keepAwake: "잠자기 방지"
+        case .clipboard: "클립보드 기록"
+        case .shelf: "파일 보관함"
+        case .keyboardClean: "키보드 청소"
+        case .inputSource: "입력기 전환"
+        case .uninstaller: "앱 삭제"
+        case .appSettings: "앱별 설정"
+        case .settings: "설정"
+        }
+    }
+
+    public var summary: String {
+        switch self {
+        case .keepAwake: "시간을 골라 켜고 남은 시간 보기"
+        case .clipboard: "복사 기록 팝업 열기 (단축키와 같음)"
+        case .shelf: "보관 중인 파일 수, 눌러서 보관함 열기"
+        case .keyboardClean: "키보드를 잠시 잠그고 닦기"
+        case .inputSource: "한·영 입력기 바로 바꾸기"
+        case .uninstaller: "앱 삭제 화면 열기"
+        case .appSettings: "앱별 단축키·입력기 설정 열기"
+        case .settings: "Islet 설정 열기"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .keepAwake: "cup.and.saucer.fill"
+        case .clipboard: "doc.on.clipboard"
+        case .shelf: "tray.full.fill"
+        case .keyboardClean: "keyboard"
+        case .inputSource: "globe"
+        case .uninstaller: "trash"
+        case .appSettings: "square.grid.2x2"
+        case .settings: "gearshape.fill"
+        }
+    }
+
+    public var tint: Color {
+        switch self {
+        case .keepAwake: .orange
+        case .clipboard: .purple
+        case .shelf: .cyan
+        case .keyboardClean: .teal
+        case .inputSource: .indigo
+        case .uninstaller: .red
+        case .appSettings: .blue
+        case .settings: .gray
+        }
+    }
+
+    /// 아일랜드 도구 탭에 놓을 수 있는 타일 (보관함은 아일랜드에 따로 탭이 있다).
+    public static let notchCandidates: [QuickTile] = [.keepAwake, .clipboard, .keyboardClean, .inputSource, .uninstaller, .appSettings, .settings]
+    /// 메뉴바 패널에 놓을 수 있는 타일 (설정·업데이트 확인·종료는 패널 아래 줄에 항상 있다).
+    public static let panelCandidates: [QuickTile] = [.keepAwake, .clipboard, .shelf, .keyboardClean, .inputSource, .uninstaller, .appSettings]
+}
+
+/// 펼친 아일랜드에서 고를 수 있는 탭 (알림 탭은 받은 알림이 있을 때 자동으로 붙는다).
+public enum IslandTabKind: String, Codable, CaseIterable, Sendable {
+    case music, tools, shelf
+
+    public var title: String {
+        switch self {
+        case .music: "음악"
+        case .tools: "도구"
+        case .shelf: "보관함"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .music: "music.note"
+        case .tools: "square.grid.2x2"
+        case .shelf: "tray.full"
+        }
+    }
+}
+
+/// 순서가 있는 켜기/끄기 목록 (순수 값 — 테스트 대상).
+public struct LayoutList<ID: Hashable & Codable & Sendable>: Codable, Equatable, Sendable {
+    public struct Entry: Codable, Equatable, Sendable {
+        public var id: ID
+        public var enabled: Bool
+        public init(id: ID, enabled: Bool) { self.id = id; self.enabled = enabled }
+    }
+
+    public private(set) var entries: [Entry]
+
+    public init(_ entries: [Entry]) { self.entries = entries }
+
+    /// 켠 것만, 순서대로.
+    public var enabledIDs: [ID] { entries.filter(\.enabled).map(\.id) }
+
+    public func isEnabled(_ id: ID) -> Bool { entries.first { $0.id == id }?.enabled ?? false }
+
+    public mutating func setEnabled(_ enabled: Bool, _ id: ID) {
+        guard let i = entries.firstIndex(where: { $0.id == id }) else { return }
+        entries[i].enabled = enabled
+    }
+
+    /// `id` 를 `target` 자리로 옮긴다 (끌어서 놓기).
+    public mutating func move(_ id: ID, to target: ID) {
+        guard id != target, let from = entries.firstIndex(where: { $0.id == id }),
+              let to = entries.firstIndex(where: { $0.id == target }) else { return }
+        let entry = entries.remove(at: from)
+        entries.insert(entry, at: to)
+    }
+
+    public mutating func move(fromOffsets source: IndexSet, toOffset destination: Int) {
+        let moving = source.map { entries[$0] }
+        var rest = entries.enumerated().filter { !source.contains($0.offset) }.map(\.element)
+        let adjusted = destination - source.filter { $0 < destination }.count
+        rest.insert(contentsOf: moving, at: min(max(adjusted, 0), rest.count))
+        entries = rest
+    }
+
+    /// 저장된 목록을 지금 고를 수 있는 항목(`candidates`)에 맞춘다:
+    /// 모르는 항목은 버리고, 새로 생긴 항목은 기본값 목록의 켜짐 여부대로 끝에 붙인다.
+    public func normalized(candidates: [ID], defaults: LayoutList<ID>) -> LayoutList<ID> {
+        var seen = Set<ID>()
+        var result = entries.filter { candidates.contains($0.id) && seen.insert($0.id).inserted }
+        for id in candidates where !seen.contains(id) {
+            result.append(Entry(id: id, enabled: defaults.isEnabled(id)))
+        }
+        return LayoutList(result)
+    }
+}
+
+/// 노치(아일랜드) 도구 탭·탭 순서와 메뉴바 패널 구성. 변경 즉시 저장되고 화면에 바로 반영된다.
+@MainActor
+public final class QuickLayoutStore: ObservableObject {
+    public static let shared = QuickLayoutStore()
+
+    public struct Values: Codable, Equatable, Sendable {
+        public var notchTiles: LayoutList<QuickTile>
+        public var panelTiles: LayoutList<QuickTile>
+        public var islandTabs: LayoutList<IslandTabKind>
+
+        /// 기본 구성: 자주 누르는 것만. 입력기·앱 삭제 등은 꺼 두고 설정에서 켤 수 있다.
+        public static let defaults = Values(
+            notchTiles: LayoutList([.init(id: .keepAwake, enabled: true), .init(id: .clipboard, enabled: true),
+                                    .init(id: .keyboardClean, enabled: true), .init(id: .inputSource, enabled: false),
+                                    .init(id: .uninstaller, enabled: false), .init(id: .appSettings, enabled: false),
+                                    .init(id: .settings, enabled: false)]),
+            panelTiles: LayoutList([.init(id: .keepAwake, enabled: true), .init(id: .clipboard, enabled: true),
+                                    .init(id: .shelf, enabled: true), .init(id: .keyboardClean, enabled: true),
+                                    .init(id: .inputSource, enabled: false), .init(id: .uninstaller, enabled: false),
+                                    .init(id: .appSettings, enabled: false)]),
+            islandTabs: LayoutList([.init(id: .music, enabled: true), .init(id: .tools, enabled: true), .init(id: .shelf, enabled: true)]))
+
+        func normalized() -> Values {
+            let d = Values.defaults
+            return Values(notchTiles: notchTiles.normalized(candidates: QuickTile.notchCandidates, defaults: d.notchTiles),
+                          panelTiles: panelTiles.normalized(candidates: QuickTile.panelCandidates, defaults: d.panelTiles),
+                          islandTabs: islandTabs.normalized(candidates: IslandTabKind.allCases, defaults: d.islandTabs))
+        }
+    }
+
+    @Published public var values: Values {
+        didSet {
+            guard values != oldValue else { return }
+            storage.save(values)
+        }
+    }
+
+    private let storage: CodableDefaults<Values>
+
+    public init(defaults: UserDefaults = .standard, key: String = "layout.v1") {
+        storage = CodableDefaults(key: key, defaults: defaults)
+        values = (storage.load() ?? Values.defaults).normalized()
+    }
+
+    public func resetNotch() {
+        values.notchTiles = Values.defaults.notchTiles
+        values.islandTabs = Values.defaults.islandTabs
+    }
+
+    public func resetPanel() {
+        values.panelTiles = Values.defaults.panelTiles
+    }
+
+    /// 아일랜드 탭은 하나 이상 켜져 있어야 한다.
+    public func setTab(_ tab: IslandTabKind, enabled: Bool) {
+        if !enabled && values.islandTabs.enabledIDs == [tab] { return }
+        values.islandTabs.setEnabled(enabled, tab)
+    }
+}
+
+/// 타일 목록을 화면 줄로 나누는 규칙 (순수 로직 — 테스트 대상).
+public enum QuickTileGrouping {
+    /// 메뉴바 패널: 잠자기 방지는 한 줄 전체, 나머지는 두 개씩.
+    public enum PanelRow: Hashable, Sendable {
+        case wide(QuickTile)
+        case pair([QuickTile])
+    }
+
+    public static func panelRows(_ tiles: [QuickTile]) -> [PanelRow] {
+        var rows: [PanelRow] = []
+        var pending: [QuickTile] = []
+        for tile in tiles {
+            if tile == .keepAwake {
+                if !pending.isEmpty { rows.append(.pair(pending)); pending = [] }
+                rows.append(.wide(tile))
+            } else {
+                pending.append(tile)
+                if pending.count == 2 { rows.append(.pair(pending)); pending = [] }
+            }
+        }
+        if !pending.isEmpty { rows.append(.pair(pending)) }
+        return rows
+    }
+
+    /// 아일랜드 도구 탭: 잠자기 방지는 큰 카드, 나머지는 위아래 두 개씩 한 칸.
+    public enum NotchSegment: Hashable, Sendable {
+        case card
+        case column([QuickTile])
+    }
+
+    public static func notchSegments(_ tiles: [QuickTile]) -> [NotchSegment] {
+        var result: [NotchSegment] = []
+        var pending: [QuickTile] = []
+        func flush() {
+            while !pending.isEmpty {
+                result.append(.column(Array(pending.prefix(2))))
+                pending.removeFirst(min(2, pending.count))
+            }
+        }
+        for tile in tiles {
+            if tile == .keepAwake { flush(); result.append(.card) } else { pending.append(tile) }
+        }
+        flush()
+        return result
+    }
+}

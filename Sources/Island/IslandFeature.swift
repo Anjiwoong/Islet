@@ -91,6 +91,27 @@ public final class IslandFeature: IsletFeature {
         cancellables.removeAll()
     }
 
+    /// 펼친 아일랜드의 보관함 탭 열기 (메뉴바 패널 '파일 보관함').
+    public func showShelf() {
+        guard settings.values.shelfEnabled, manager.showShelf() else {
+            IsletSettingsNavigation.open(page: id)
+            return
+        }
+    }
+
+    /// 설정 '노치 구성' 미리보기: 펼친 아일랜드(도구 탭) 모양.
+    public func layoutPreview(tab: IslandTab = .tools) -> AnyView {
+        let geometry = IslandGeometry(screenFrame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+                                      notch: CGSize(width: 185, height: 32), menuBarHeight: 32, placement: .overMenuBar)
+        let model = IslandViewModel(geometry: geometry, nowPlaying: nowPlaying, shelf: shelf)
+        model.shelfEnabled = settings.values.shelfEnabled
+        model.mode = .expanded
+        model.tab = tab
+        return AnyView(IslandView(model: model).frame(width: geometry.size(for: .expanded).width,
+                                                      height: geometry.size(for: .expanded).height)
+            .environment(\.colorScheme, .dark))
+    }
+
     public func makeSettingsView() -> AnyView {
         AnyView(IslandSettingsView(settings: settings, nowPlaying: nowPlaying, shelf: shelf))
     }

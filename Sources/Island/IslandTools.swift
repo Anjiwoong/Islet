@@ -81,25 +81,52 @@ struct KeepAwakePill: View {
     }
 }
 
-/// 도구 탭 (넓고 얕게): 왼쪽 잠자기 방지 카드 | 오른쪽 2×2 (키보드 청소 · 입력기 · 앱 삭제 · 설정).
-/// 창 정렬은 단축키·설정에서만.
+/// 도구 탭 (넓고 얕게): 설정 › 노치 구성에서 고른 타일을 순서대로.
+/// 잠자기 방지는 왼쪽 큰 카드, 나머지는 두 줄씩 칸을 채운다. 기본: 잠자기 방지 | 클립보드 기록 · 키보드 청소.
 struct IslandToolsTab: View {
     @ObservedObject var tools: QuickTools
+    @ObservedObject var layout = QuickLayoutStore.shared
 
     var body: some View {
-        HStack(spacing: 8) {
-            keepAwakeTile.frame(width: 250)
-            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
-                GridRow {
-                    smallTile(tools.keyboardCleanActive ? "청소 중 · 해제" : "키보드 청소",
-                              symbol: "keyboard", tint: tools.keyboardCleanActive ? .orange : .teal) { tools.toggleKeyboardClean() }
-                    inputTile
-                }
-                GridRow {
-                    smallTile("앱 삭제", symbol: "trash", tint: .red) { tools.openSettings(page: "uninstaller") }
-                    smallTile("설정", symbol: "gearshape.fill", tint: .gray) { tools.openSettings() }
+        let tiles = layout.values.notchTiles.enabledIDs
+        if tiles.isEmpty {
+            Button { tools.openSettings(page: "notchLayout") } label: {
+                Text("설정 › 노치 구성에서 도구를 고르세요").font(.system(size: 12)).opacity(0.7)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .buttonStyle(.plain)
+        } else {
+            HStack(spacing: 8) {
+                ForEach(QuickTileGrouping.notchSegments(tiles), id: \.self) { segment in
+                    switch segment {
+                    case .card:
+                        keepAwakeTile.frame(width: tiles.count == 1 ? nil : 236)
+                    case .column(let column):
+                        VStack(spacing: 8) {
+                            ForEach(column, id: \.self) { tile($0) }
+                        }
+                    }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func tile(_ tile: QuickTile) -> some View {
+        switch tile {
+        case .keepAwake: keepAwakeTile
+        case .inputSource: inputTile
+        case .keyboardClean:
+            smallTile(tools.keyboardCleanActive ? "청소 중 · 해제" : "키보드 청소",
+                      symbol: "keyboard", tint: tools.keyboardCleanActive ? .orange : .teal) { tools.toggleKeyboardClean() }
+        case .clipboard:
+            smallTile("클립보드 기록", detail: tools.clipboardDetail(emptyText: tools.clipboardShortcut),
+                      symbol: tile.symbol, tint: tile.tint) { tools.openClipboard() }
+        case .shelf:
+            smallTile("보관함", detail: "\(tools.shelfCount)개", symbol: tile.symbol, tint: tile.tint) { tools.openShelf() }
+        case .uninstaller: smallTile("앱 삭제", symbol: "trash", tint: .red) { tools.openSettings(page: "uninstaller") }
+        case .appSettings: smallTile("앱별 설정", symbol: "square.grid.2x2", tint: .blue) { tools.openSettings(page: "apps") }
+        case .settings: smallTile("설정", symbol: "gearshape.fill", tint: .gray) { tools.openSettings() }
         }
     }
 
@@ -169,11 +196,14 @@ struct IslandToolsTab: View {
         .help(tools.inputSourceName)
     }
 
-    private func smallTile(_ title: String, symbol: String, tint: Color, action: @escaping () -> Void) -> some View {
+    private func smallTile(_ title: String, detail: String? = nil, symbol: String, tint: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 IconCircle(symbol: symbol, tint: tint, size: 26)
-                Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    if let detail { Text(detail).font(.system(size: 10)).opacity(0.6).lineLimit(1) }
+                }
                 Spacer(minLength: 0)
             }
             .tileStyle()

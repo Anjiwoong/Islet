@@ -98,7 +98,7 @@ enum OnboardingContent {
                          ("trash", "앱과 남은 설정 파일까지 함께 삭제")]),
         Feature(symbol: "bolt.fill", tint: .orange, title: "손이 가는 작은 도구",
                 summary: "메뉴바 아이콘을 누르면 자주 쓰는 도구가 패널로 열립니다.",
-                points: [("doc.on.clipboard", "복사한 글·이미지·파일 기록 — ⌘⇧V 로 찾아 붙여넣기"),
+                points: [("doc.on.clipboard", "복사한 글·이미지·파일 기록 — ⇧⌘V 로 찾아 붙여넣기"),
                          ("cup.and.saucer", "정한 시간 동안 잠자기 방지"),
                          ("keyboard", "키보드를 잠시 잠그고 닦는 키보드 청소"),
                          ("lock.shield", "모든 기록은 이 Mac 에만 저장")]),

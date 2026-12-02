@@ -23,6 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let island = IslandFeature()
     let clipboard = ClipboardFeature()
     lazy var apps = AppsFeature(launcher: launcher.store, inputSource: inputSource.store)
+    lazy var notchLayout = LayoutFeature(kind: .notch) { [unowned self] in self.island.layoutPreview() }
+    lazy var menuBarLayout = LayoutFeature(kind: .menuBar) { [unowned self] in AnyView(self.makePanel()) }
 
     /// 시작·종료 순서. 설정 창 사이드바 배치는 SettingsLayout 이 정한다.
     lazy var features: [IsletFeature] = [
@@ -37,6 +39,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         keyboardClean,
         clipboard,
         island,
+        notchLayout,
+        menuBarLayout,
     ]
 
     private var menuBar: MenuBarController!
@@ -114,6 +118,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 메뉴바 패널·아일랜드 도구 탭이 쓰는 공용 모델에 각 기능의 상태와 동작을 연결한다.
     private func connectQuickTools() {
         tools.onCheckForUpdates = { [weak self] in self?.updater.checkForUpdates() }
+        tools.onOpenClipboard = { [weak self] in self?.clipboard.showPopup() }
+        tools.onOpenShelf = { [weak self] in self?.island.showShelf() }
+        clipboard.history.$items.map(\.count).removeDuplicates()
+            .sink { [tools] in tools.clipboardCount = $0 }.store(in: &cancellables)
+        clipboard.settings.$values.map { $0.hotKey?.displayString ?? "" }.removeDuplicates()
+            .sink { [tools] in tools.clipboardShortcut = $0 }.store(in: &cancellables)
+        island.shelf.$items.map(\.count).removeDuplicates()
+            .sink { [tools] in tools.shelfCount = $0 }.store(in: &cancellables)
         let controller = keepAwake.controller
         tools.onActivateKeepAwake = { controller.activate(for: $0) }
         tools.onDeactivateKeepAwake = { controller.deactivate() }
@@ -165,7 +177,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func renderSnapshots(to dir: URL) {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let router = SettingsRouter()
-        for page in ["general", "apps", "window", "keepAwake", "clipboard", "island"] {
+        tools.clipboardCount = 24
+        tools.shelfCount = 3
+        for page in ["general", "apps", "window", "keepAwake", "clipboard", "island", "notchLayout", "menuBarLayout"] {
             router.selection = page
             if page == "apps" { apps.model.select(path: "/System/Applications/Calculator.app") }
             Snapshot.render(SettingsRootView(features: features, router: router), size: CGSize(width: 880, height: 600),

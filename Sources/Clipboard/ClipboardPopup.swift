@@ -64,9 +64,26 @@ final class ClipboardPopupController: NSObject, NSWindowDelegate {
     private var panel: ClipboardPanel?
     private var keyMonitor: Any?
     private var model: ClipboardPopupModel?
+    /// 마지막으로 앞에 있던 다른 앱 (메뉴바 패널에서 열어 Islet 이 활성화된 경우 붙여넣을 곳).
+    private var lastExternalApp: NSRunningApplication?
+    private var activationObserver: NSObjectProtocol?
 
     init(history: ClipboardHistory) {
         self.history = history
+        super.init()
+        lastExternalApp = Self.externalFrontmost()
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            MainActor.assumeIsolated {
+                if let app, app.processIdentifier != ProcessInfo.processInfo.processIdentifier { self?.lastExternalApp = app }
+            }
+        }
+    }
+
+    private static func externalFrontmost() -> NSRunningApplication? {
+        let app = NSWorkspace.shared.frontmostApplication
+        return app?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : app
     }
 
     var isVisible: Bool { panel?.isVisible == true }
@@ -133,8 +150,14 @@ final class ClipboardPopupController: NSObject, NSWindowDelegate {
     private func paste(_ item: ClipItem) {
         ClipboardPaster.write(item, history: history)
         close()
+        // Islet 이 앞에 와 있으면(메뉴바 패널에서 연 경우) 원래 앱을 다시 앞으로.
+        var delay = 0.08
+        if NSApp.isActive, let target = lastExternalApp, !target.isTerminated {
+            target.activate()
+            delay = 0.25
+        }
         // 패널이 내려가 키 입력이 원래 앱으로 돌아간 뒤에 ⌘V.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             if !ClipboardPaster.sendPasteKeystroke() {
                 IsletEvents.post(IsletEvent(kind: .general, symbol: "doc.on.clipboard", title: "복사했습니다",
                                             detail: "⌘V 로 붙여넣으세요 (자동 붙여넣기는 손쉬운 사용 권한 필요)"))
