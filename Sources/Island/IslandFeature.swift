@@ -12,7 +12,8 @@ public final class IslandFeature: IsletFeature {
 
     public let settings: IslandSettings
     public let nowPlaying = NowPlayingCenter()
-    public let inbox = NotificationInbox()
+    /// 받은 알림 목록 (재시작 후에도 최근 것 유지).
+    public let inbox: NotificationInbox
     /// 노치로 끌어 온 파일 보관함 (재시작 후에도 유지).
     public let shelf = ShelfStore()
     private lazy var manager = IslandManager(settings: settings, nowPlaying: nowPlaying, inbox: inbox, shelf: shelf)
@@ -28,8 +29,10 @@ public final class IslandFeature: IsletFeature {
     private var eventObserver: NSObjectProtocol?
     private var cancellables: Set<AnyCancellable> = []
 
-    public init(settings: IslandSettings? = nil) {
-        self.settings = settings ?? IslandSettings()
+    public init(settings: IslandSettings? = nil, inbox: NotificationInbox? = nil) {
+        let settings = settings ?? IslandSettings()
+        self.settings = settings
+        self.inbox = inbox ?? NotificationInbox(fileURL: NotificationInbox.defaultFileURL, retention: settings.values.notificationRetention)
     }
 
     /// 다른 앱 알림을 켜면 손쉬운 사용 권한이 필요하다 (설정 창 배너·점·칩).
@@ -40,6 +43,11 @@ public final class IslandFeature: IsletFeature {
     public func start() {
         manager.start()
         manager.onOpenApp = { [weak self] bid in self?.openNotificationApp(bid) }
+        inbox.onDismissNative = { [weak self] item in
+            guard let self, let id = item.bannerID else { return false }
+            return self.mirror.close(bannerID: id)
+        }
+        inbox.onOpen = { [weak self] item in self?.open(item) }
         mirror.onBanner = { [weak self] banner in self?.handle(banner) }
         mirror.shouldHideNative = { [weak self] banner in
             guard let self, self.settings.values.showAppNotifications, self.settings.values.hideSystemBanners else { return false }
@@ -59,6 +67,12 @@ public final class IslandFeature: IsletFeature {
         }
         nowPlaying.$info
             .map { $0?.isPlaying == true }
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.manager.nowPlayingChanged() }
+            .store(in: &cancellables)
+        inbox.$items
+            .map { $0.contains { !$0.isRead } }
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.manager.nowPlayingChanged() }
@@ -100,7 +114,7 @@ public final class IslandFeature: IsletFeature {
     }
 
     public func makeSettingsView() -> AnyView {
-        AnyView(IslandSettingsView(settings: settings, nowPlaying: nowPlaying, shelf: shelf))
+        AnyView(IslandSettingsView(settings: settings, nowPlaying: nowPlaying, shelf: shelf, inbox: inbox))
     }
 
     // MARK: 다른 앱 알림
@@ -127,7 +141,7 @@ public final class IslandFeature: IsletFeature {
         let appName = app?.name ?? banner.appName ?? banner.title
         NSLog("[Islet.Notifications] 배너 → 아일랜드: \(app?.bundleIdentifier ?? "앱 알 수 없음")")
         let item = NotificationInbox.Item(appName: appName, appBundleIdentifier: app?.bundleIdentifier,
-                                          title: banner.title, subtitle: banner.subtitle, body: banner.body)
+                                          title: banner.title, subtitle: banner.subtitle, body: banner.body, bannerID: banner.id)
         inbox.add(item)
         if let bid = app?.bundleIdentifier { lastBanner[bid] = banner.id }
         IsletEvents.post(IsletEvent(kind: .appNotification, symbol: "app.badge.fill", title: banner.title,
@@ -143,6 +157,14 @@ public final class IslandFeature: IsletFeature {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
         NSWorkspace.shared.openApplication(at: url, configuration: config)
+    }
+
+    /// 목록의 알림 열기: 배너가 아직 있으면 배너를 누른 것처럼(그 대화로), 아니면 앱을 연다.
+    private func open(_ item: NotificationInbox.Item) {
+        inbox.markRead(item.id)
+        manager.collapseAll()
+        if let id = item.bannerID, mirror.press(bannerID: id) { return }
+        NotificationInbox.openApp(item)
     }
 
     private func updateMirror() {
@@ -163,6 +185,7 @@ public final class IslandFeature: IsletFeature {
 
     private func applySettings() {
         updateMirror()
+        inbox.retention = settings.values.notificationRetention
         if settings.values.showMusic { nowPlaying.start() } else { nowPlaying.stop() }
         // 밝기는 폴링이므로 표시할 때만 돌린다.
         if settings.shows(.brightness) { brightness.start() } else { brightness.stop() }
@@ -174,6 +197,7 @@ struct IslandSettingsView: View {
     @ObservedObject var settings: IslandSettings
     @ObservedObject var nowPlaying: NowPlayingCenter
     @ObservedObject var shelf: ShelfStore
+    @ObservedObject var inbox: NotificationInbox
     @State private var screens: [(id: String, name: String, hasNotch: Bool)] = []
 
     var body: some View {
@@ -211,7 +235,7 @@ struct IslandSettingsView: View {
                 Section {
                     Toggle(isOn: $settings.values.showAppNotifications) {
                         Text("다른 앱 알림을 아일랜드에 표시")
-                        Text("카카오톡·Slack·메시지 등 화면에 뜨는 알림 배너를 읽어 노치 양옆에 앱 아이콘과 내용 한 줄로 보여 줍니다. 누르면 그 앱(대화)을 엽니다. 손쉬운 사용 권한이 필요합니다.")
+                        Text("메신저·메일 등 화면에 뜨는 알림 배너를 읽어 노치 양옆에 앱 아이콘과 내용 한 줄로 보여 줍니다. 누르면 그 앱(대화)을 엽니다. 손쉬운 사용 권한이 필요합니다.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if settings.values.showAppNotifications {
@@ -222,6 +246,24 @@ struct IslandSettingsView: View {
                         }
                         Stepper(value: $settings.values.notificationSeconds, in: 2...15, step: 1) {
                             LabeledContent("표시 시간", value: "\(Int(settings.values.notificationSeconds))초")
+                        }
+                        Toggle(isOn: $settings.values.showUnreadBadge) {
+                            Text("안 읽은 알림 개수를 접힌 노치 옆에 표시")
+                            Text("펼친 아일랜드의 '알림' 탭을 열면 읽음으로 바뀌어 배지가 사라집니다.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Picker("목록 보관 개수", selection: $settings.values.notificationKeepCount) {
+                            ForEach(IslandSettings.Values.keepCountChoices, id: \.self) { Text("최근 \($0)개").tag($0) }
+                        }
+                        Picker("목록 보관 기간", selection: $settings.values.notificationKeepDays) {
+                            ForEach(IslandSettings.Values.keepDayChoices, id: \.self) { Text($0 == 1 ? "하루" : "\($0)일").tag($0) }
+                        }
+                        LabeledContent("받은 알림") {
+                            HStack {
+                                Text("\(inbox.items.count)개 · 안 읽음 \(inbox.unreadCount)개").monospacedDigit()
+                                Button("모두 지우기") { inbox.clear() }
+                                    .disabled(inbox.items.isEmpty)
+                            }
                         }
                         LabeledContent("제외할 앱") {
                             Button("앱 추가…") {
@@ -251,7 +293,7 @@ struct IslandSettingsView: View {
                 } header: {
                     Text("다른 앱 알림")
                 } footer: {
-                    Text("알림 센터 데이터베이스는 읽지 않고, 화면에 뜬 배너만 읽어 이번 실행 동안 메모리에만 둡니다. 펼친 아일랜드의 '알림' 탭에서 다시 볼 수 있습니다. 미리보기를 끈 앱(예: 카카오톡 '내용 숨기기')은 배너에 보이는 문구만 표시됩니다.")
+                    Text("알림 센터 데이터베이스는 읽지 않고, 화면에 뜬 배너만 읽어 이 Mac 에만 저장합니다. 펼친 아일랜드의 '알림' 탭에서 앱별로 다시 보고 지울 수 있으며, 배너가 아직 떠 있는 동안 지우면 알림 센터에서도 함께 닫힙니다. 미리보기를 끈 앱은 배너에 보이는 문구만 표시됩니다.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section {
@@ -306,21 +348,21 @@ struct IslandSettingsView: View {
 #if DEBUG
 public extension IslandFeature {
     /// 개발용 스냅샷: 노치 화면에서 펼친 아일랜드(지정한 탭)를 데스크톱 배경 위에 그린 뷰.
-    func snapshotView(tab: IslandTab, event: IsletEvent? = nil, shelf snapshotShelf: ShelfStore? = nil,
-                      dropTargeted: Bool = false, collapsed: Bool = false) -> AnyView {
+    func snapshotView(tab: IslandTab?, event: IsletEvent? = nil, shelf snapshotShelf: ShelfStore? = nil,
+                      inbox snapshotInbox: NotificationInbox? = nil, dropTargeted: Bool = false) -> AnyView {
         let geometry = IslandGeometry(screenFrame: CGRect(x: 0, y: 0, width: 1512, height: 982),
                                       notch: CGSize(width: 185, height: 32), menuBarHeight: 32, placement: .overMenuBar)
         let model = IslandViewModel(geometry: geometry, nowPlaying: nowPlaying, shelf: snapshotShelf ?? shelf)
-        model.inbox = inbox
+        model.inbox = snapshotInbox ?? inbox
         model.isDropTargeted = dropTargeted
-        if collapsed {
+        if tab == nil {
             model.mode = .collapsed(hasActivity: model.hasCollapsedActivity)
         } else if let event {
             model.event = event
             model.mode = IslandNotice.mode(for: event, collapsedHeight: geometry.collapsedHeight)
         } else {
             model.mode = .expanded
-            model.tab = tab
+            model.tab = tab ?? .tools
         }
         return AnyView(ZStack(alignment: .top) {
             LinearGradient(colors: [Color(nsColor: .controlAccentColor).opacity(0.35), Color(nsColor: .windowBackgroundColor)],

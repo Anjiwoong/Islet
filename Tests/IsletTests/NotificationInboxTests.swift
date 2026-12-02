@@ -1,0 +1,90 @@
+import XCTest
+@testable import IsletCore
+@testable import Island
+
+@MainActor
+final class NotificationInboxTests: XCTestCase {
+    private func item(_ app: String, _ title: String, ago: TimeInterval = 0, banner: String? = nil) -> NotificationInbox.Item {
+        .init(appName: app, appBundleIdentifier: "com.example.\(app)", title: title, subtitle: nil, body: "본문",
+              date: Date().addingTimeInterval(-ago), bannerID: banner)
+    }
+
+    func testGroupsByAppNewestFirst() {
+        let inbox = NotificationInbox()
+        inbox.add(item("a", "1", ago: 30))
+        inbox.add(item("b", "2", ago: 20))
+        inbox.add(item("a", "3", ago: 10))
+        let groups = inbox.groups
+        XCTAssertEqual(groups.map(\.appName), ["a", "b"])
+        XCTAssertEqual(groups[0].items.map(\.title), ["3", "1"])
+        XCTAssertEqual(groups[0].unreadCount, 2)
+    }
+
+    func testUnreadAndMarkRead() {
+        let inbox = NotificationInbox()
+        inbox.add(item("a", "1"))
+        inbox.add(item("b", "2"))
+        XCTAssertEqual(inbox.unreadCount, 2)
+        inbox.markRead(inbox.items[0].id)
+        XCTAssertEqual(inbox.unreadCount, 1)
+        inbox.markAllRead()
+        XCTAssertEqual(inbox.unreadCount, 0)
+    }
+
+    func testRemoveSingleGroupAndAllCallsNativeDismissOnlyForBanners() {
+        let inbox = NotificationInbox()
+        var dismissed: [String] = []
+        inbox.onDismissNative = { dismissed.append($0.bannerID ?? "-"); return true }
+        inbox.add(item("a", "1", banner: "B1"))
+        inbox.add(item("a", "2"))
+        inbox.add(item("b", "3", banner: "B3"))
+        inbox.add(item("c", "4", banner: "B4"))
+        let one = inbox.items.first { $0.title == "4" }!
+        XCTAssertTrue(inbox.remove(one.id))
+        XCTAssertEqual(dismissed, ["B4"])
+        XCTAssertEqual(inbox.removeGroup("com.example.a"), 1)
+        XCTAssertEqual(inbox.items.map(\.title), ["3"])
+        XCTAssertEqual(inbox.clear(), 1)
+        XCTAssertTrue(inbox.items.isEmpty)
+        XCTAssertEqual(dismissed, ["B4", "B1", "B3"])
+    }
+
+    func testRetentionDropsOldAndExtra() {
+        let inbox = NotificationInbox(retention: .init(maxCount: 3, maxAge: 3600))
+        inbox.add(item("a", "old", ago: 7200))
+        XCTAssertTrue(inbox.items.isEmpty)
+        for i in 0..<5 { inbox.add(item("a", "\(i)", ago: Double(10 - i))) }
+        XCTAssertEqual(inbox.items.map(\.title), ["4", "3", "2"])
+        inbox.retention = .init(maxCount: 1, maxAge: 3600)
+        XCTAssertEqual(inbox.items.map(\.title), ["4"])
+    }
+
+    func testPersistsAcrossInstances() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("islet-inbox-\(UUID().uuidString)/inbox.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let first = NotificationInbox(fileURL: url)
+        first.add(item("a", "안녕", banner: "X"))
+        first.markAllRead()
+        first.add(item("b", "새 알림"))
+        let second = NotificationInbox(fileURL: url)
+        XCTAssertEqual(second.items.map(\.title), ["새 알림", "안녕"])
+        XCTAssertEqual(second.unreadCount, 1)
+        XCTAssertEqual(second.items.last?.bannerID, "X")
+    }
+
+    func testCloseActionParsing() {
+        let actions = ["AXPress", "Name:세부사항 보기\nTarget:0x0\nSelector:(null)", "Name:닫기\nTarget:0x0\nSelector:(null)"]
+        XCTAssertEqual(NotificationMirror.closeAction(in: actions), actions[2])
+        XCTAssertEqual(NotificationMirror.closeAction(in: ["AXPress", "Name:Close\nTarget:0x0"]), "Name:Close\nTarget:0x0")
+        XCTAssertNil(NotificationMirror.closeAction(in: ["AXPress", "Name:보기\nTarget:0x0"]))
+    }
+
+    func testSettingsDecodeRetentionDefaults() throws {
+        let data = Data(#"{"layoutVersion":3}"#.utf8)
+        let values = try JSONDecoder().decode(IslandSettings.Values.self, from: data)
+        XCTAssertEqual(values.notificationKeepCount, 50)
+        XCTAssertEqual(values.notificationKeepDays, 3)
+        XCTAssertTrue(values.showUnreadBadge)
+        XCTAssertEqual(values.notificationRetention.maxAge, 3 * 86_400)
+    }
+}

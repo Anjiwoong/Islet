@@ -233,6 +233,28 @@ final class NotificationMirror {
         return AXUIElementPerformAction(element, kAXPressAction as CFString) == .success
     }
 
+    /// 배너가 아직 떠 있으면 배너의 '닫기' 동작으로 알림 센터에서도 지운다. 이미 사라졌으면 false
+    /// (알림 센터 목록으로 들어간 알림은 알림 센터를 열기 전에는 손쉬운 사용으로 보이지 않는다).
+    func close(bannerID: String) -> Bool {
+        guard let element = lastBannerElements[bannerID] else { return false }
+        var names: CFArray?
+        guard AXUIElementCopyActionNames(element, &names) == .success, let actions = names as? [String],
+              let action = Self.closeAction(in: actions) else { return false }
+        let ok = AXUIElementPerformAction(element, action as CFString) == .success
+        if ok { lastBannerElements[bannerID] = nil }
+        return ok
+    }
+
+    /// 배너 동작 목록에서 '닫기'(Close) 사용자 정의 동작 찾기 (순수 — 테스트 대상).
+    nonisolated static func closeAction(in actions: [String]) -> String? {
+        let names = ["닫기", "Close", "지우기", "Clear"]
+        return actions.first { action in
+            guard action.hasPrefix("Name:") else { return false }
+            let name = action.dropFirst(5).split(separator: "\n").first.map(String.init) ?? ""
+            return names.contains { name.caseInsensitiveCompare($0) == .orderedSame }
+        }
+    }
+
     private func moveAway(_ window: AXUIElement) {
         guard !movedWindows.contains(where: { CFEqual($0.window, window) }) else { return }
         var value: CFTypeRef?

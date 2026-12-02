@@ -21,7 +21,7 @@ public final class IslandSettings: ObservableObject {
         public var showMusic = true
         /// 표시하지 않을 이벤트 종류.
         public var mutedEvents: Set<IsletEvent.Kind> = []
-        /// 다른 앱 알림(카카오톡·Slack·메시지 등)을 아일랜드에 표시 (손쉬운 사용 권한 필요).
+        /// 다른 앱 알림을 아일랜드에 표시 (손쉬운 사용 권한 필요).
         public var showAppNotifications = true
         /// 아일랜드에 띄운 알림은 시스템 배너를 화면 밖으로 치워 아일랜드에만 보이게.
         public var hideSystemBanners = false
@@ -33,6 +33,18 @@ public final class IslandSettings: ObservableObject {
         public var shelfEnabled = true
         /// 보관 방식: 참조 또는 복사.
         public var shelfMode: ShelfStorageMode = .reference
+        /// 알림 목록 보관 개수·기간(일).
+        public var notificationKeepCount = 50
+        public var notificationKeepDays = 3
+        /// 안 읽은 알림이 있으면 접힌 노치 옆에 개수 배지.
+        public var showUnreadBadge = true
+
+        public static let keepCountChoices = [20, 50, 100, 200]
+        public static let keepDayChoices = [1, 3, 7, 30]
+
+        public var notificationRetention: NotificationInbox.Retention {
+            .init(maxCount: notificationKeepCount, maxAge: TimeInterval(notificationKeepDays) * 86_400)
+        }
 
         public init() {}
 
@@ -56,6 +68,9 @@ public final class IslandSettings: ObservableObject {
             notificationSeconds = try c.decodeIfPresent(Double.self, forKey: .notificationSeconds) ?? d.notificationSeconds
             shelfEnabled = try c.decodeIfPresent(Bool.self, forKey: .shelfEnabled) ?? d.shelfEnabled
             shelfMode = (try? c.decodeIfPresent(ShelfStorageMode.self, forKey: .shelfMode)) ?? d.shelfMode
+            notificationKeepCount = try c.decodeIfPresent(Int.self, forKey: .notificationKeepCount) ?? d.notificationKeepCount
+            notificationKeepDays = try c.decodeIfPresent(Int.self, forKey: .notificationKeepDays) ?? d.notificationKeepDays
+            showUnreadBadge = try c.decodeIfPresent(Bool.self, forKey: .showUnreadBadge) ?? d.showUnreadBadge
         }
     }
 

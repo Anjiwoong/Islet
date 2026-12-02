@@ -48,11 +48,11 @@ struct IslandStatusStrip: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            if !inbox.items.isEmpty {
-                Label("\(inbox.items.count)", systemImage: "bell.fill")
+            if inbox.unreadCount > 0 {
+                Label("\(inbox.unreadCount)", systemImage: "bell.badge.fill")
                     .font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.75))
-                    .help("이번에 받은 알림")
+                    .foregroundStyle(.white.opacity(0.85))
+                    .help("안 읽은 알림")
             }
             if tools.keyboardCleanActive {
                 Image(systemName: "keyboard.badge.ellipsis").font(.system(size: 12)).foregroundStyle(.orange)
@@ -212,51 +212,7 @@ struct IslandToolsTab: View {
     }
 }
 
-/// 알림 탭: 이번에 받은 다른 앱 알림 (누르면 그 앱 열기).
-struct IslandAlertsTab: View {
-    @ObservedObject var inbox: NotificationInbox
-
-    var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 6) {
-                ForEach(inbox.items) { item in
-                    Button { NotificationInbox.open(item) } label: {
-                        HStack(spacing: 10) {
-                            Group {
-                                if let bid = item.appBundleIdentifier, let icon = IslandAppIcons.icon(for: bid) {
-                                    Image(nsImage: icon).resizable()
-                                } else {
-                                    Image(systemName: "app.badge").resizable().scaledToFit().padding(4)
-                                }
-                            }
-                            .frame(width: 26, height: 26)
-                            VStack(alignment: .leading, spacing: 1) {
-                                HStack(spacing: 6) {
-                                    Text(item.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                                    Spacer(minLength: 4)
-                                    Text(item.date, style: .time).font(.system(size: 10)).opacity(0.5)
-                                }
-                                Text(item.message.isEmpty ? item.appName : item.message)
-                                    .font(.system(size: 11)).opacity(0.7).lineLimit(1).truncationMode(.tail)
-                            }
-                        }
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-        .overlay(alignment: .topTrailing) {
-            if inbox.items.isEmpty {
-                Text("받은 알림 없음").font(.system(size: 12)).opacity(0.6).frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-    }
-}
-
-private extension View {
+extension View {
     func tileStyle() -> some View {
         padding(.horizontal, 9)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -265,7 +221,7 @@ private extension View {
     }
 }
 
-private struct IconCircle: View {
+struct IconCircle: View {
     let symbol: String
     let tint: Color?
     var size: CGFloat = 28

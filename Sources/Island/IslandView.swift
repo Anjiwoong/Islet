@@ -8,6 +8,8 @@ final class IslandViewModel: ObservableObject {
     @Published var mode: IslandGeometry.Mode = .collapsed(hasActivity: false)
     @Published var event: IsletEvent?
     @Published var showMusic = true
+    /// 안 읽은 알림 개수 배지 (설정).
+    @Published var showUnreadBadge = true
     /// 펼친 상태의 탭.
     @Published var tab: IslandTab = .music
     /// 파일 보관함 사용 (설정).
@@ -35,8 +37,10 @@ final class IslandViewModel: ObservableObject {
     var music: NowPlayingInfo? { showMusic ? nowPlaying.info : nil }
     /// 접힌 상태에서 보관함 개수 배지를 보일지.
     var shelfCount: Int { shelfEnabled ? shelf.items.count : 0 }
-    /// 접힌 상태에서 노치 양옆을 넓힐 일이 있는지 (재생 중이거나 보관 중).
-    var hasCollapsedActivity: Bool { music?.isPlaying == true || shelfCount > 0 }
+    /// 접힌 노치 옆 안 읽은 알림 개수 (배지를 끄면 0).
+    var unreadCount: Int { showUnreadBadge ? inbox.unreadCount : 0 }
+    /// 접힌 상태에서 노치 양옆을 넓힐 일이 있는지 (재생 중·보관 중·안 읽은 알림).
+    var hasCollapsedActivity: Bool { music?.isPlaying == true || shelfCount > 0 || unreadCount > 0 }
 
     /// 펼친 아일랜드 탭: 노치 구성에서 켠 탭을 그 순서대로 (보관함은 기능을 켰을 때만), 받은 알림이 있으면 '알림'을 끝에.
     var tabs: [IslandTab] {
@@ -60,7 +64,8 @@ final class IslandViewModel: ObservableObject {
 
     /// 펼칠 때 고를 탭: 알림 → 음악(재생 중) → 도구 순으로 원하되, 꺼 둔 탭이면 첫 탭.
     func preferredTab() -> IslandTab {
-        let wanted = IslandTab.preferred(isPlaying: music?.isPlaying == true, recentAlert: inbox.hasRecentArrival())
+        // 방금 알림이 왔거나 안 읽은 알림 배지가 보이면 알림 탭부터.
+        let wanted = IslandTab.preferred(isPlaying: music?.isPlaying == true, recentAlert: inbox.hasRecentArrival() || unreadCount > 0)
         let list = tabs
         return list.contains(wanted) ? wanted : (list.first ?? .tools)
     }
@@ -99,12 +104,14 @@ struct IslandView: View {
     @ObservedObject var nowPlaying: NowPlayingCenter
     @ObservedObject var shelf: ShelfStore
     @ObservedObject var layout: QuickLayoutStore
+    @ObservedObject var inbox: NotificationInbox
 
     init(model: IslandViewModel) {
         self.model = model
         self.nowPlaying = model.nowPlaying
         self.shelf = model.shelf
         self.layout = model.layout
+        self.inbox = model.inbox
     }
 
     var body: some View {
@@ -159,16 +166,21 @@ struct IslandView: View {
         if model.geometry.attachedToTop {
             // 노치 모양: 가운데는 비워 두고(실제 노치 자리), 재생 중·보관 중일 때만 양옆 날개에
             // 왼쪽: 앨범 아트(재생 중) 또는 보관함 아이콘, 오른쪽: 보관 개수 배지 또는 파형.
+            // 왼쪽: 앨범 아트(재생 중) · 종(안 읽은 알림) · 보관함, 오른쪽: 안 읽은 개수 · 보관 개수 · 파형 순으로 하나.
             if case .collapsed(true) = model.mode {
                 let playing = model.music?.isPlaying == true
                 HStack(spacing: 0) {
                     if playing {
                         artwork(size: max(14, model.geometry.collapsedHeight - 12), radius: 4)
+                    } else if model.unreadCount > 0 {
+                        Image(systemName: "bell.fill").font(.system(size: 12, weight: .semibold)).opacity(0.9)
                     } else {
                         Image(systemName: "tray.full.fill").font(.system(size: 12, weight: .semibold)).opacity(0.85)
                     }
                     Spacer(minLength: 0)
-                    if model.shelfCount > 0 {
+                    if model.unreadCount > 0 {
+                        UnreadBadge(count: model.unreadCount)
+                    } else if model.shelfCount > 0 {
                         ShelfCountBadge(count: model.shelfCount)
                     } else if let music = model.music {
                         EqualizerBars(isPlaying: music.isPlaying).frame(width: 14, height: 10)
@@ -184,11 +196,16 @@ struct IslandView: View {
                     Text(music.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
                     Spacer(minLength: 0)
                     EqualizerBars(isPlaying: music.isPlaying).frame(width: 16, height: 12)
+                } else if model.unreadCount > 0 {
+                    Image(systemName: "bell.fill").font(.system(size: 11, weight: .semibold))
+                    Text("알림").font(.system(size: 11, weight: .medium))
+                    Spacer(minLength: 0)
                 } else if model.shelfCount > 0 {
                     Image(systemName: "tray.full.fill").font(.system(size: 11, weight: .semibold))
                     Text("보관함").font(.system(size: 11, weight: .medium))
                     Spacer(minLength: 0)
                 }
+                if model.unreadCount > 0 { UnreadBadge(count: model.unreadCount) }
                 if model.shelfCount > 0 { ShelfCountBadge(count: model.shelfCount) }
             }
             .padding(.horizontal, 10)
@@ -349,7 +366,7 @@ struct IslandView: View {
                     .frame(width: 64, height: 64).background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 3) {
                     Text("재생 중인 음악 없음").font(.system(size: 13, weight: .medium))
-                    Text("Apple Music·Spotify·브라우저 등에서 재생하면 여기에 표시됩니다.")
+                    Text("음악 앱이나 브라우저에서 재생하면 여기에 표시됩니다.")
                         .font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
                 }
                 Spacer(minLength: 0)
@@ -395,6 +412,21 @@ struct ShelfCountBadge: View {
             .frame(minWidth: 16, minHeight: 16)
             .background(Color.white.opacity(0.92), in: Capsule())
             .help("보관함에 \(count)개")
+    }
+}
+
+/// 접힌 노치 오른쪽 날개의 안 읽은 알림 개수 (빨간 배지).
+struct UnreadBadge: View {
+    let count: Int
+
+    var body: some View {
+        Text(count > 99 ? "99+" : "\(count)")
+            .font(.system(size: 10, weight: .bold).monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 5)
+            .frame(minWidth: 16, minHeight: 16)
+            .background(Color.red, in: Capsule())
+            .help("안 읽은 알림 \(count)개")
     }
 }
 

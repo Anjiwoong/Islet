@@ -346,12 +346,12 @@ final class IslandNotificationTests: XCTestCase {
     }
 
     func testInboxKeepsNewestFirstAndCaps() {
-        let inbox = NotificationInbox()
-        for i in 0..<(NotificationInbox.maximumItems + 5) {
+        let inbox = NotificationInbox(retention: .init(maxCount: 30, maxAge: 86_400))
+        for i in 0..<35 {
             inbox.add(.init(appName: "A", appBundleIdentifier: nil, title: "\(i)", subtitle: nil, body: nil))
         }
-        XCTAssertEqual(inbox.items.count, NotificationInbox.maximumItems)
-        XCTAssertEqual(inbox.items.first?.title, "\(NotificationInbox.maximumItems + 4)")
+        XCTAssertEqual(inbox.items.count, 30)
+        XCTAssertEqual(inbox.items.first?.title, "34")
         XCTAssertTrue(inbox.hasRecentArrival())
         XCTAssertEqual(IslandTab.preferred(isPlaying: true, recentAlert: true), .alerts)
     }

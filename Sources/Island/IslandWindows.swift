@@ -327,6 +327,7 @@ final class IslandManager {
                 controllers[screen.id] = controller
             }
             controllers[screen.id]?.model.showMusic = settings.values.showMusic
+            controllers[screen.id]?.model.showUnreadBadge = settings.values.showAppNotifications && settings.values.showUnreadBadge
             controllers[screen.id]?.setShelfEnabled(settings.values.shelfEnabled)
             controllers[screen.id]?.eventsOnly = plan.eventsOnlyID == screen.id
             controllers[screen.id]?.refreshCollapsed()
@@ -343,6 +344,11 @@ final class IslandManager {
         guard let controller = preferred else { return false }
         controller.showShelf()
         return true
+    }
+
+    /// 펼친 아일랜드를 모두 접는다 (알림 목록에서 앱을 열었을 때).
+    func collapseAll() {
+        controllers.values.forEach { $0.setExpanded(false) }
     }
 
     /// 곡 정보·보관함 개수가 바뀌면 접힌 모양(활동 표시 유무)을 갱신.

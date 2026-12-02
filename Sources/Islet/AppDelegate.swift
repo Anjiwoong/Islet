@@ -206,13 +206,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                     duration: 197, elapsed: 72, timestamp: Date(), playbackRate: 1, isPlaying: true))
         Snapshot.render(island.snapshotView(tab: .music), size: CGSize(width: 700, height: 200), name: "island-music", to: dir, titled: false)
         // 날개형 이벤트·알림 (높이는 노치 그대로)
-        island.inbox.add(.init(appName: "카카오톡", appBundleIdentifier: "com.kakao.KakaoTalkMac", title: "김민지",
-                               subtitle: nil, body: "오늘 저녁 7시에 강남역에서 보는 거 맞지? 늦으면 연락 줘!"))
-        island.inbox.add(.init(appName: "Slack", appBundleIdentifier: "com.tinyspeck.slackmacgap", title: "#design",
-                               subtitle: "박서준", body: "시안 2-A 로 확정됐습니다"))
+        // 실제 알림 목록은 건드리지 않도록 예시 목록으로 바꿔 그린다.
+        let demoInbox = NotificationInbox()
+        demoInbox.add(.init(appName: "메일", appBundleIdentifier: "com.apple.mail", title: "박서준",
+                            subtitle: "디자인 시안", body: "시안 2-A 로 확정됐습니다", date: Date().addingTimeInterval(-3600)))
+        demoInbox.add(.init(appName: "메시지", appBundleIdentifier: "com.apple.MobileSMS", title: "김민지",
+                            subtitle: nil, body: "오늘 저녁 7시에 강남역에서 보는 거 맞지?", date: Date().addingTimeInterval(-600)))
+        demoInbox.add(.init(appName: "메시지", appBundleIdentifier: "com.apple.MobileSMS", title: "김민지",
+                            subtitle: nil, body: "늦으면 연락 줘!"))
         let events: [(String, IsletEvent)] = [
-            ("notice-kakao", IsletEvent(kind: .appNotification, symbol: "app.badge.fill", title: "김민지",
-                                        detail: "오늘 저녁 7시에 강남역에서 보는 거 맞지? 늦으면 연락 줘!", appBundleIdentifier: "com.kakao.KakaoTalkMac")),
+            ("notice-message", IsletEvent(kind: .appNotification, symbol: "app.badge.fill", title: "김민지",
+                                        detail: "오늘 저녁 7시에 강남역에서 보는 거 맞지? 늦으면 연락 줘!", appBundleIdentifier: "com.apple.MobileSMS")),
             ("notice-volume", IsletEvent(kind: .volume, symbol: "speaker.wave.2.fill", title: "볼륨", progress: 0.62)),
             ("notice-input", IsletEvent(kind: .inputSource, symbol: "keyboard", title: "한국어", detail: "2벌식")),
             ("notice-power", IsletEvent(kind: .power, symbol: "battery.100.bolt", title: "충전 중", detail: "85%")),
@@ -220,7 +224,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for (name, event) in events {
             Snapshot.render(island.snapshotView(tab: .music, event: event), size: CGSize(width: 640, height: 200), name: name, to: dir, titled: false)
         }
-        Snapshot.render(island.snapshotView(tab: .alerts), size: CGSize(width: 700, height: 200), name: "island-alerts", to: dir, titled: false)
+        Snapshot.render(island.snapshotView(tab: nil, inbox: demoInbox), size: CGSize(width: 700, height: 200), name: "island-unread", to: dir, titled: false)
+        Snapshot.render(island.snapshotView(tab: .alerts, inbox: demoInbox), size: CGSize(width: 700, height: 200), name: "island-alerts", to: dir, titled: false)
         // 클립보드 기록 팝업: 예시 기록으로 (실제 기록은 건드리지 않음).
         let clipDir = FileManager.default.temporaryDirectory.appendingPathComponent("islet-snapshot-clip-\(UUID().uuidString)")
         let demoHistory = ClipboardHistory(directory: clipDir)
