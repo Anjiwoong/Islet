@@ -13,6 +13,7 @@ import Island
 import KeyboardClean
 import Clipboard
 import AppVolume
+import Snippets
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -26,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lazy var screenshots = ScreenshotsFeature(island: island)
     let menuBarOrganizer = MenuBarOrganizerFeature()
     let appVolume = AppVolumeFeature()
+    let snippets = SnippetsFeature()
     lazy var apps = AppsFeature(launcher: launcher.store, inputSource: inputSource.store)
     lazy var notchLayout = LayoutFeature(kind: .notch) { [unowned self] in self.island.layoutPreview() }
     lazy var menuBarLayout = LayoutFeature(kind: .menuBar) { [unowned self] in AnyView(self.makePanel()) }
@@ -42,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         keepAwake,
         keyboardClean,
         clipboard,
+        snippets,
         appVolume,
         island,
         screenshots,
