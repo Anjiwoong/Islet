@@ -194,7 +194,7 @@ public final class ColorPickerFeature: IsletFeature, ObservableObject {
         if settings.values.showInIsland {
             IsletEvents.post(IsletEvent(kind: .color, symbol: "eyedropper", title: "복사됨", detail: code, duration: 2.6, colorHex: color.hex))
         }
-        NSLog("[Islet.Color] \(code)")
+        IsletLog.color.debug("\(code, privacy: .private)")
     }
 
     private func registerHotKey() {

@@ -105,7 +105,7 @@ public final class ScreenshotStore: ObservableObject {
         known = Set(Self.contents(of: location))
         let fd = Darwin.open(location.path, O_EVTONLY)
         guard fd >= 0 else {
-            NSLog("[Islet.Screenshots] 폴더를 열 수 없음: \(location.path)")
+            IsletLog.screenshots.error("폴더를 열 수 없음: \(location.path, privacy: .private)")
             return
         }
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .link], queue: .main)
@@ -115,7 +115,7 @@ public final class ScreenshotStore: ObservableObject {
         source.setCancelHandler { Darwin.close(fd) }
         source.resume()
         self.source = source
-        NSLog("[Islet.Screenshots] 감시 시작: \(location.path)")
+        IsletLog.screenshots.info("감시 시작: \(location.path, privacy: .private)")
     }
 
     private func scheduleScan() {
@@ -156,7 +156,7 @@ public final class ScreenshotStore: ObservableObject {
         shots.insert(shot, at: 0)
         trim()
         save()
-        NSLog("[Islet.Screenshots] 새 스크린샷: \(shot.url.lastPathComponent)")
+        IsletLog.screenshots.debug("새 스크린샷: \(shot.url.lastPathComponent, privacy: .private)")
         if notify { onNewShot?(shot) }
     }
 
@@ -183,7 +183,7 @@ public final class ScreenshotStore: ObservableObject {
         do {
             try FileManager.default.trashItem(at: shot.url, resultingItemURL: nil)
         } catch {
-            NSLog("[Islet.Screenshots] 휴지통으로 옮기지 못함: \(error.localizedDescription)")
+            IsletLog.screenshots.error("휴지통으로 옮기지 못함: \(error.localizedDescription, privacy: .public)")
         }
         shots.removeAll { $0.path == shot.path }
         save()

@@ -26,3 +26,14 @@ public final class UpdateControls: ObservableObject {
         onCheckNow()
     }
 }
+
+/// 시험용 업데이트 피드 덮어쓰기(`defaults write com.islet.app IsletUpdateFeedURL …`)는 이 Mac 안(127.0.0.1·localhost)
+/// 주소만 받는다. 다른 프로그램이 바깥 주소를 넣어 업데이트를 막거나 다른 릴리스 노트를 보여 주지 못하게.
+public enum UpdateFeedPolicy {
+    public static func allowedOverride(_ value: String?) -> String? {
+        guard let value, let url = URL(string: value), let host = url.host?.lowercased(),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              ["127.0.0.1", "localhost", "::1"].contains(host) else { return nil }
+        return value
+    }
+}

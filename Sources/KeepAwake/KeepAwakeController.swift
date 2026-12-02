@@ -34,7 +34,7 @@ public final class KeepAwakeController: ObservableObject {
                 "Islet 잠자기 방지" as CFString,
                 &assertionID)
             guard status == kIOReturnSuccess else {
-                NSLog("[Islet.KeepAwake] IOPMAssertion 생성 실패: \(status)")
+                IsletLog.keepAwake.error("IOPMAssertion 생성 실패: \(status)")
                 assertionID = 0
                 return false
             }

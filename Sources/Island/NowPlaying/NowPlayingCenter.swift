@@ -75,7 +75,7 @@ public final class NowPlayingCenter: ObservableObject {
 
     private func fallBack(reason: String) {
         adapter?.stop(); adapter = nil
-        NSLog("[Islet.Island] MediaRemote 어댑터 사용 불가, AppleScript 폴백: \(reason)")
+        IsletLog.island.info("MediaRemote 어댑터 사용 불가, AppleScript 폴백: \(reason, privacy: .public)")
         let source = AppleScriptSource()
         source.onUpdate = { [weak self] in self?.update($0) }
         appleScript = source

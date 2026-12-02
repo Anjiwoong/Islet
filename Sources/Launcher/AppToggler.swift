@@ -1,4 +1,5 @@
 import AppKit
+import IsletCore
 
 /// 단축키가 눌렸을 때의 동작: 앞에 있으면 숨기고, 아니면 실행하거나 앞으로 가져온다.
 @MainActor
@@ -17,7 +18,7 @@ enum AppToggler {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
         NSWorkspace.shared.openApplication(at: url, configuration: config) { _, error in
-            if let error { NSLog("[Islet.Launcher] 앱 실행 실패 \(url.path): \(error)") }
+            if let error { IsletLog.launcher.error("앱 실행 실패 \(url.path, privacy: .private): \(error.localizedDescription, privacy: .public)") }
         }
     }
 

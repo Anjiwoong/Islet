@@ -7,6 +7,7 @@ import IsletCore
 ///
 /// - 피드 주소·공개키(EdDSA)는 Info.plist 의 SUFeedURL·SUPublicEDKey. 개인키는 릴리스하는 사람의 키체인에만 있다.
 /// - 시험용으로 피드를 바꾸려면: `defaults write com.islet.app IsletUpdateFeedURL http://127.0.0.1:8000/appcast.xml`
+///   (이 Mac 안 주소만 허용 — `UpdateFeedPolicy`)
 @MainActor
 final class AppUpdater: NSObject, SPUUpdaterDelegate {
     nonisolated static let feedOverrideKey = "IsletUpdateFeedURL"
@@ -52,6 +53,7 @@ final class AppUpdater: NSObject, SPUUpdaterDelegate {
     // MARK: SPUUpdaterDelegate
 
     nonisolated func feedURLString(for updater: SPUUpdater) -> String? {
-        UserDefaults.standard.string(forKey: Self.feedOverrideKey)
+        UpdateFeedPolicy.allowedOverride(UserDefaults.standard.string(forKey: Self.feedOverrideKey))
     }
+
 }

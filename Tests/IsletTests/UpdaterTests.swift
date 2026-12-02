@@ -40,6 +40,15 @@ final class UpdaterTests: XCTestCase {
         XCTAssertNil(plist["SUPrivateEDKey"])
     }
 
+    func testFeedOverrideOnlyAcceptsLocalhost() {
+        XCTAssertEqual(UpdateFeedPolicy.allowedOverride("http://127.0.0.1:8000/appcast.xml"), "http://127.0.0.1:8000/appcast.xml")
+        XCTAssertEqual(UpdateFeedPolicy.allowedOverride("http://localhost:8000/appcast.xml"), "http://localhost:8000/appcast.xml")
+        XCTAssertNil(UpdateFeedPolicy.allowedOverride("https://example.com/appcast.xml"))
+        XCTAssertNil(UpdateFeedPolicy.allowedOverride("http://127.0.0.1.example.com/appcast.xml"))
+        XCTAssertNil(UpdateFeedPolicy.allowedOverride("file:///tmp/appcast.xml"))
+        XCTAssertNil(UpdateFeedPolicy.allowedOverride(nil))
+    }
+
     /// 저장소에 EdDSA 개인키가 들어가지 않았는지 (generate_keys -x 로 내보낸 파일 등).
     func testNoPrivateKeyFilesInRepository() throws {
         let tracked = try run("/usr/bin/git", ["-C", root.path, "ls-files"])

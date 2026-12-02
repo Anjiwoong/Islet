@@ -21,7 +21,7 @@ final class InputSourceSwitcher {
     func switchTo(_ targetID: String, enhanced: Bool, for app: NSRunningApplication) {
         guard let target = InputSourceCatalog.source(id: targetID),
               let info = InputSourceCatalog.item(for: target) else {
-            NSLog("[Islet.InputSource] 입력기를 찾을 수 없음: \(targetID)")
+            IsletLog.inputSource.error("입력기를 찾을 수 없음: \(targetID, privacy: .public)")
             return
         }
         generation += 1

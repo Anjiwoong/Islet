@@ -98,7 +98,7 @@ final class NotificationMirror {
         observer = created
         appElement = app
         pid = next
-        NSLog("[Islet.Notifications] 알림 센터(pid \(next))에 연결")
+        IsletLog.notifications.info("알림 센터(pid \(next))에 연결")
         // 붙는 순간 이미 떠 있던 것은 새 알림이 아니다.
         for banner in readBanners().map(\.banner) { seen[banner.id] = Date() }
     }

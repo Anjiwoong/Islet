@@ -102,10 +102,10 @@ public final class AppVolumeModel: ObservableObject {
                     taps[id] = tap
                     tapStarted[id] = Date()
                     lastError = nil
-                    NSLog("[Islet.AppVolume] \(id) 탭 시작 (프로세스 \(processes.count)개, 볼륨 \(gain))")
+                    IsletLog.appVolume.info("\(id, privacy: .private) 탭 시작 (프로세스 \(processes.count)개, 볼륨 \(gain))")
                 } catch {
                     lastError = "\(error)"
-                    NSLog("[Islet.AppVolume] \(id) 탭 실패: \(error)")
+                    IsletLog.appVolume.error("\(id, privacy: .private) 탭 실패: \(String(describing: error), privacy: .public)")
                 }
             }
         }

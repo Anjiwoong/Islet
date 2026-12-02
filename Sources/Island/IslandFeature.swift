@@ -155,13 +155,13 @@ public final class IslandFeature: IsletFeature {
         guard settings.values.showAppNotifications else { return }
         let app = source(of: banner)
         guard !isExcluded(app) else {
-            NSLog("[Islet.Notifications] 제외한 앱: \(app?.bundleIdentifier ?? "")")
+            IsletLog.notifications.debug("제외한 앱: \(app?.bundleIdentifier ?? "", privacy: .private)")
             return
         }
         // Islet 자신의 알림은 다시 띄우지 않는다.
         if app?.bundleIdentifier == Bundle.main.bundleIdentifier { return }
         let appName = app?.name ?? banner.appName ?? banner.title
-        NSLog("[Islet.Notifications] 배너 → 아일랜드: \(app?.bundleIdentifier ?? "앱 알 수 없음")")
+        IsletLog.notifications.debug("배너 → 아일랜드: \(app?.bundleIdentifier ?? "앱 알 수 없음", privacy: .private)")
         let item = NotificationInbox.Item(appName: appName, appBundleIdentifier: app?.bundleIdentifier,
                                           title: banner.title, subtitle: banner.subtitle, body: banner.body, bannerID: banner.id)
         inbox.add(item)
@@ -191,7 +191,7 @@ public final class IslandFeature: IsletFeature {
             let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
             guard let seen = self.focusDwell.settled(frontmost: front, now: Date()) else { return }
             let n = self.inbox.appWasSeen(bundleIdentifier: seen, behavior: self.settings.values.seenBehavior)
-            NSLog("[Islet.Notifications] \(seen) 을 열어 확인 → 알림 \(n)개 \(self.settings.values.seenBehavior.rawValue)")
+            IsletLog.notifications.debug("\(seen, privacy: .private) 을 열어 확인 → 알림 \(n)개 \(self.settings.values.seenBehavior.rawValue, privacy: .public)")
         }
         dwellWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + AppFocusDwell.seconds, execute: work)

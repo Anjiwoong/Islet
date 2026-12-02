@@ -47,7 +47,7 @@ final class SnippetEngine {
             MainActor.assumeIsolated { engine.handle(type: type, keyCode: keyCode, flags: flags) }
             return Unmanaged.passUnretained(event)
         }, userInfo: refcon) else {
-            NSLog("[Islet.Snippets] 이벤트 탭을 만들지 못함 (입력 모니터링 권한 확인)")
+            IsletLog.snippets.error("이벤트 탭을 만들지 못함 (입력 모니터링 권한 확인)")
             return
         }
         let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
@@ -59,7 +59,7 @@ final class SnippetEngine {
                                                                            object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.buffer.reset() }
         })
-        NSLog("[Islet.Snippets] 시작")
+        IsletLog.snippets.info("시작")
     }
 
     func stop() {
@@ -118,14 +118,16 @@ final class SnippetEngine {
             pb.setString(text, forType: .string)
             // 클립보드 기록에 남지 않도록 '잠깐 쓰는 내용' 표시.
             pb.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
+            let ourChange = pb.changeCount
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
                 Self.post(key: 9, count: 1, flags: .maskCommand)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    Self.restorePasteboard(saved)
+                    // 그사이 사용자가(또는 다른 앱이) 새로 복사했으면 덮어쓰지 않는다.
+                    if NSPasteboard.general.changeCount == ourChange { Self.restorePasteboard(saved) }
                     if korean, let original { TISSelectInputSource(original) }
                     self?.lastExpanded = snippet.abbreviation
                     self?.busy = false
-                    NSLog("[Islet.Snippets] \(snippet.abbreviation) → \(text.count)자 (지움 \(count), 한글 \(korean))")
+                    IsletLog.snippets.debug("\(snippet.abbreviation, privacy: .private) → \(text.count)자 (지움 \(count), 한글 \(korean))")
                 }
             }
         }

@@ -112,7 +112,7 @@ final class MenuBarOrganizer: ObservableObject {
             guard MenuBarOrganizerRules.canCollapse(separatorMinX: separator.button?.window?.frame.minX,
                                                     toggleMinX: toggle?.button?.window?.frame.minX) else {
                 misplaced = true
-                NSLog("[Islet.MenuBar] 구분선이 화살표 오른쪽에 있어 숨기지 않음")
+                IsletLog.menuBar.info("구분선이 화살표 오른쪽에 있어 숨기지 않음")
                 return
             }
             misplaced = false
