@@ -111,6 +111,12 @@ public struct SwitcherSelection: Equatable, Sendable {
         self.index = min(initial ?? 1, max(0, count - 1))
     }
 
+    /// 처음 선택할 항목: 맨 앞 앱(첫 항목의 앱)이 아닌 첫 항목 = 직전 앱. 없으면 두 번째 항목.
+    public static func initialIndex(pids: [pid_t]) -> Int {
+        guard let front = pids.first else { return 0 }
+        return pids.firstIndex { $0 != front } ?? min(1, max(0, pids.count - 1))
+    }
+
     public mutating func next() { guard count > 0 else { return }; index = (index + 1) % count }
     public mutating func previous() { guard count > 0 else { return }; index = (index - 1 + count) % count }
     public mutating func up() { if index - columns >= 0 { index -= columns } }

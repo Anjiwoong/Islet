@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import Carbon.HIToolbox
 import SwiftUI
 import IsletCore
@@ -127,14 +128,29 @@ final class SwitcherController {
 
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
         let visible = screen?.visibleFrame ?? .zero
-        let thumbnails = store.settings.showThumbnails && ThumbnailProvider.isAvailable
+        let thumbnails = store.settings.showThumbnails && ThumbnailCache.isAvailable
         let tile = SwitcherMetrics.tileSize(thumbnails: thumbnails)
         let columns = SwitcherSelection.columns(count: items.count, tileWidth: tile.width, spacing: SwitcherMetrics.spacing,
                                                 availableWidth: visible.width * 0.9 - SwitcherMetrics.padding * 2)
         model.items = items
-        model.thumbnails = [:]
         model.showThumbnails = thumbnails
-        model.selection = SwitcherSelection(count: items.count, columns: columns)
+        // macOS 처럼 처음 선택은 '직전 앱' (맨 앞 앱이 아닌 첫 항목).
+        let initial = SwitcherSelection.initialIndex(pids: items.map(\.candidate.pid))
+        model.selection = SwitcherSelection(count: items.count, columns: columns, initial: initial)
+
+        // 썸네일: 캐시된 것으로 바로 그리고, 없거나 오래된 것만 패널이 뜨기 전(약 0.12초) 동안 한꺼번에 찍는다.
+        let windowIDs = items.compactMap { $0.candidate.kind == .appOnly ? nil : $0.candidate.windowID }
+        let cache = ThumbnailCache.shared
+        cache.prune(keeping: Set(windowIDs))
+        model.thumbnails = thumbnails ? cache.cached(for: windowIDs) : [:]
+        thumbnailTask?.cancel()
+        thumbnailTask = thumbnails ? cache.refresh(windowIDs) { [weak self] batch in
+            guard let self, self.state != .idle else { return }
+            // 한 장씩이 아니라 모아서 한 번에, 짧은 크로스페이드로 반영.
+            withAnimation(.easeInOut(duration: 0.18)) {
+                self.model.thumbnails.merge(batch) { _, new in new }
+            }
+        } : nil
 
         state = .pending
         if temporaryHotKeys { registerTemporaryHotKeys(for: combo) }
@@ -211,14 +227,13 @@ final class SwitcherController {
         let height = min(CGFloat(rows) * tile.height + CGFloat(rows - 1) * s + p * 2, visible.height * 0.8)
         let frame = CGRect(x: (visible.midX - width / 2).rounded(), y: (visible.midY - height / 2).rounded(), width: width, height: height)
         panel.setFrame(frame, display: true)
+        // 첫 표시는 짧은 페이드인 한 번.
+        panel.alphaValue = 0
         panel.orderFrontRegardless()
-
-        if model.showThumbnails {
-            let ids = model.items.compactMap { $0.candidate.kind == .appOnly ? nil : $0.candidate.windowID }
-            thumbnailTask = ThumbnailProvider.load(windowIDs: ids, maxSize: CGSize(width: tile.width - 16, height: tile.height - 50)) { [weak self] id, image in
-                guard let self, self.state == .shown else { return }
-                self.model.thumbnails[id] = image
-            }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.12
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 1
         }
     }
 

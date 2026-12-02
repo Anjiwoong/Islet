@@ -63,18 +63,24 @@ private struct SwitcherTile: View {
     var body: some View {
         VStack(spacing: 6) {
             ZStack(alignment: .bottomTrailing) {
-                if showThumbnail, let thumbnail {
-                    Image(nsImage: thumbnail)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    Image(nsImage: item.icon).resizable().frame(width: 32, height: 32).offset(x: 6, y: 6)
-                } else {
+                // 칸 크기는 고정. 썸네일이 없으면 아이콘 자리표시, 생기면 그 위로 페이드인.
+                ZStack {
                     Image(nsImage: item.icon)
                         .resizable()
-                        .frame(width: showThumbnail ? 96 : 64, height: showThumbnail ? 96 : 64)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(width: showThumbnail ? 72 : 64, height: showThumbnail ? 72 : 64)
+                        .opacity(showThumbnail && thumbnail != nil ? 0 : 1)
+                    if showThumbnail, let thumbnail {
+                        Image(nsImage: thumbnail)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .transition(.opacity)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if showThumbnail, thumbnail != nil {
+                    Image(nsImage: item.icon).resizable().frame(width: 32, height: 32).offset(x: 6, y: 6)
+                        .transition(.opacity)
                 }
                 if let badge {
                     Image(systemName: badge)

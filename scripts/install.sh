@@ -48,7 +48,9 @@ for old in "$ROOT/build/Islet.app" "$BUILT"; do
   "$LSREGISTER" -u "$old" >/dev/null 2>&1 || true
 done
 
-open "$DEST"
+# Finder 에게 실행을 맡긴다. 셸에서 open 으로 띄우면 그 셸(에이전트·터미널 세션)이 끝날 때
+# 같은 프로세스 그룹으로 묶여 Islet 까지 SIGKILL 로 종료될 수 있다.
+osascript -e "tell application \"Finder\" to open (POSIX file \"$DEST\" as alias)" >/dev/null 2>&1 || open "$DEST"
 echo "설치 완료 및 실행: $DEST"
 codesign -dr - "$DEST" 2>&1 | sed -n 's/^designated => /서명 요구사항: /p'
 echo "참고: 고정 인증서로 서명하므로 재설치해도 권한이 유지됩니다. 권한은 /Applications/Islet.app 기준으로 주세요."

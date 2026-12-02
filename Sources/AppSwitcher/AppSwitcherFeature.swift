@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import IsletCore
 
@@ -10,6 +11,7 @@ public final class AppSwitcherFeature: IsletFeature {
 
     public let store: AppSwitcherStore
     private lazy var controller = SwitcherController(store: store)
+    private var thumbnailSetting: AnyCancellable?
 
     public init(store: AppSwitcherStore? = nil) {
         self.store = store ?? AppSwitcherStore()
@@ -18,11 +20,17 @@ public final class AppSwitcherFeature: IsletFeature {
     public func start() {
         store.onComboChange = { [weak self] in self?.controller.registerHotKey() }
         controller.registerHotKey()
+        // 썸네일을 끄면 백그라운드 캡처도 멈춘다.
+        thumbnailSetting = store.$settings.map(\.showThumbnails).removeDuplicates().sink { enabled in
+            ThumbnailCache.shared.isEnabled = enabled
+        }
+        ThumbnailCache.shared.start()
     }
 
     public func stop() {
         controller.unregisterHotKey()
         store.onComboChange = nil
+        ThumbnailCache.shared.stop()
     }
 
     public func makeSettingsView() -> AnyView {

@@ -162,3 +162,38 @@ final class CommandTabDecisionTests: XCTestCase {
         XCTAssertEqual(d(.flagsChanged, kVK_Command, .maskCommand, active: true), .pass)
     }
 }
+
+final class ThumbnailStoreTests: XCTestCase {
+    func img() -> NSImage { NSImage(size: NSSize(width: 10, height: 10)) }
+
+    func testMergeSelectPruneAndStale() {
+        var store = ThumbnailStore()
+        let t0 = Date(timeIntervalSince1970: 1000)
+        store.merge([1: img(), 2: img()], at: t0)
+        XCTAssertEqual(Set(store.images(for: [1, 2, 3]).keys), [1, 2])
+        // 3 은 없음, 1·2 는 아직 신선
+        XCTAssertEqual(store.stale([1, 2, 3], maxAge: 2, now: t0.addingTimeInterval(1)), [3])
+        // 오래되면 다시 찍을 대상
+        XCTAssertEqual(store.stale([1, 2, 3], maxAge: 2, now: t0.addingTimeInterval(5)), [1, 2, 3])
+        store.prune(keeping: [2])
+        XCTAssertEqual(Set(store.images.keys), [2])
+    }
+
+    func testLimitDropsOldest() {
+        var store = ThumbnailStore()
+        store.limit = 2
+        store.merge([1: img()], at: Date(timeIntervalSince1970: 1))
+        store.merge([2: img()], at: Date(timeIntervalSince1970: 2))
+        store.merge([3: img()], at: Date(timeIntervalSince1970: 3))
+        XCTAssertEqual(Set(store.images.keys), [2, 3])
+    }
+
+    func testInitialSelectionIsPreviousApp() {
+        // 맨 앞 앱(1)의 창이 두 개 있어도 처음 선택은 다른 앱(2)의 첫 창
+        XCTAssertEqual(SwitcherSelection.initialIndex(pids: [1, 1, 2, 3]), 2)
+        XCTAssertEqual(SwitcherSelection.initialIndex(pids: [1, 2]), 1)
+        XCTAssertEqual(SwitcherSelection.initialIndex(pids: [1, 1]), 1)  // 다른 앱이 없으면 두 번째 창
+        XCTAssertEqual(SwitcherSelection.initialIndex(pids: [1]), 0)
+        XCTAssertEqual(SwitcherSelection.initialIndex(pids: []), 0)
+    }
+}
