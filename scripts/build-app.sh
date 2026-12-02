@@ -51,7 +51,19 @@ fi
 "$ROOT/scripts/build-mediaremote-adapter.sh"
 cp -R "$ROOT/build.noindex/MediaRemoteAdapter" "$APP/Contents/Resources/MediaRemoteAdapter"
 
-# 어댑터 프레임워크와 앱을 같은 인증서로 서명 (배포 시에는 Developer ID 로 교체).
+# 자동 업데이트(Sparkle 2): SwiftPM 이 빌드 폴더에 둔 Sparkle.framework 를 Contents/Frameworks 로 넣고
+# 실행 파일이 거기서 찾도록 rpath 를 더한다. (ditto: 프레임워크 안 심볼릭 링크 유지)
+mkdir -p "$APP/Contents/Frameworks"
+ditto "$BIN_DIR/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
+install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/Islet"
+
+# 프레임워크들과 앱을 같은 인증서로 서명 (배포 시에는 Developer ID 로 교체).
+# Sparkle 은 안쪽 도우미(XPC 서비스·Autoupdate·Updater.app)부터 바깥쪽 순서로 다시 서명한다.
+SPARKLE="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"
+for item in "$SPARKLE/XPCServices/Installer.xpc" "$SPARKLE/XPCServices/Downloader.xpc" "$SPARKLE/Autoupdate" "$SPARKLE/Updater.app"; do
+  [ -e "$item" ] && sign "$item"
+done
+sign "$APP/Contents/Frameworks/Sparkle.framework"
 sign "$APP/Contents/Resources/MediaRemoteAdapter/MediaRemoteAdapter.framework"
 sign "$APP"
 codesign -dr - "$APP" 2>&1 | sed -n 's/^designated => /서명 요구사항: /p'

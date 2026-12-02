@@ -146,6 +146,7 @@ struct MenuBarPanel: View {
             Divider().padding(.top, 2)
             VStack(spacing: 0) {
                 MenuRow(title: "설정…", symbol: "gearshape", shortcut: "⌘,") { tools.openSettings() }
+                MenuRow(title: "업데이트 확인…", symbol: "arrow.triangle.2.circlepath", shortcut: "") { tools.checkForUpdates() }
                 MenuRow(title: "Islet 종료", symbol: "power", shortcut: "⌘Q") { NSApp.terminate(nil) }
             }
         }

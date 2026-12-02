@@ -79,6 +79,8 @@ public final class GeneralFeature: NSObject, IsletFeature {
     public let loginItem: LoginItemController
     /// 권한 → 그 권한을 쓰는 기능 이름 (설정 '일반' 페이지의 권한 표). 앱이 채운다.
     public var permissionUsage: [Permission: [String]] = [:]
+    /// 자동 업데이트 (앱이 Sparkle 을 연결).
+    public let updates = UpdateControls()
     /// '첫 실행 안내 다시 보기' (앱이 연결).
     public var onShowOnboarding: () -> Void = {}
 
@@ -92,7 +94,7 @@ public final class GeneralFeature: NSObject, IsletFeature {
     }
 
     public func makeSettingsView() -> AnyView {
-        AnyView(GeneralSettingsView(loginItem: loginItem, permissionUsage: permissionUsage,
+        AnyView(GeneralSettingsView(loginItem: loginItem, updates: updates, permissionUsage: permissionUsage,
                                     showOnboarding: { [weak self] in self?.onShowOnboarding() }))
     }
 
@@ -112,6 +114,7 @@ public final class GeneralFeature: NSObject, IsletFeature {
 
 struct GeneralSettingsView: View {
     @ObservedObject var loginItem: LoginItemController
+    @ObservedObject var updates: UpdateControls
     let permissionUsage: [Permission: [String]]
     let showOnboarding: () -> Void
     @ObservedObject private var permissions = PermissionMonitor.shared
@@ -150,6 +153,20 @@ struct GeneralSettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
+            Section("업데이트") {
+                Toggle(isOn: Binding(get: { updates.automaticallyChecks }, set: { updates.setAutomaticallyChecks($0) })) {
+                    Text("자동으로 업데이트 확인")
+                    Text("하루 한 번 새 버전이 있는지 확인하고, 있으면 설치할지 묻습니다.").font(.caption).foregroundStyle(.secondary)
+                }
+                .disabled(!updates.isAvailable)
+                LabeledContent {
+                    Button("지금 확인") { updates.checkNow() }
+                        .disabled(!updates.isAvailable || !updates.canCheck)
+                } label: {
+                    Text("새 버전 확인")
+                    Text(updateStatus).font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Section {
                 LabeledContent {
                     Button("다시 보기", action: showOnboarding)
@@ -184,6 +201,12 @@ struct GeneralSettingsView: View {
         .formStyle(.grouped)
         .onAppear { loginItem.refresh() }
         .onReceive(timer) { _ in loginItem.refresh() }
+    }
+
+    private var updateStatus: String {
+        guard updates.isAvailable else { return "/Applications 에 설치한 Islet 에서 사용할 수 있습니다." }
+        guard let date = updates.lastCheckDate else { return "아직 확인하지 않았습니다." }
+        return "마지막 확인: \(date.formatted(date: .abbreviated, time: .shortened))"
     }
 
     private var version: String {

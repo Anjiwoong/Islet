@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Islet 새 버전을 릴리스한다: 버전 올리기 → 빌드 → zip → EdDSA 서명 → appcast.xml 갱신 → 커밋·태그 → GitHub 릴리스.
+# 자세한 설명: docs/RELEASING.md
+#
+# 사용법: scripts/release.sh <버전> [--notes 파일.md] [--build 번호] [--dry-run]
+#   예) scripts/release.sh 1.1.0 --notes notes/1.1.0.md
+#   --dry-run  : 빌드·zip·서명·appcast 갱신까지만 (커밋·푸시·릴리스 안 함, Info.plist 버전은 끝나면 원래대로)
+#   --build N  : CFBundleVersion 직접 지정 (기본: 지금 값 + 1)
+# 환경변수 (시험용)
+#   DOWNLOAD_BASE : zip 을 받을 주소의 앞부분 (기본: GitHub 릴리스 v<버전> 다운로드 주소)
+#   APPCAST       : 갱신할 appcast 파일 (기본: 저장소 루트 appcast.xml)
+#   SPARKLE_ACCOUNT : 키체인의 EdDSA 키 계정 이름 (기본: com.islet.app)
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+REPO="Anjiwoong/Islet"
+PLIST="$ROOT/Resources/Info.plist"
+PB=/usr/libexec/PlistBuddy
+
+VERSION=""; NOTES=""; BUILD=""; DRY_RUN=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --notes) NOTES="$2"; shift 2 ;;
+    --build) BUILD="$2"; shift 2 ;;
+    --dry-run) DRY_RUN=1; shift ;;
+    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    -*) echo "모르는 옵션: $1" >&2; exit 1 ;;
+    *) VERSION="$1"; shift ;;
+  esac
+done
+[ -n "$VERSION" ] || { echo "버전을 주세요. 예) scripts/release.sh 1.1.0" >&2; exit 1; }
+[[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]] || { echo "버전 형식은 1.2 또는 1.2.3" >&2; exit 1; }
+[ -z "$NOTES" ] || [ -f "$NOTES" ] || { echo "릴리스 노트 파일이 없습니다: $NOTES" >&2; exit 1; }
+
+TAG="v$VERSION"
+APPCAST="${APPCAST:-$ROOT/appcast.xml}"
+DOWNLOAD_BASE="${DOWNLOAD_BASE:-https://github.com/$REPO/releases/download/$TAG}"
+ACCOUNT="${SPARKLE_ACCOUNT:-com.islet.app}"
+
+if [ "$DRY_RUN" = 0 ]; then
+  [ -z "$(git status --porcelain)" ] || { echo "작업 트리가 깨끗하지 않습니다. 커밋하거나 정리한 뒤 다시 실행하세요." >&2; exit 1; }
+  [ "$(git rev-parse --abbrev-ref HEAD)" = "main" ] || { echo "main 브랜치에서 릴리스하세요." >&2; exit 1; }
+  ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || { echo "태그 $TAG 가 이미 있습니다." >&2; exit 1; }
+  command -v gh >/dev/null || { echo "gh(GitHub CLI)가 필요합니다: brew install gh" >&2; exit 1; }
+fi
+
+# Sparkle 도구 (SwiftPM 이 받아 둔 바이너리 아티팩트 안에 있다)
+swift package resolve >/dev/null
+SPARKLE_BIN="$(find "$ROOT/.build/artifacts" -path '*Sparkle/bin' -type d | head -1)"
+[ -x "$SPARKLE_BIN/sign_update" ] || { echo "sign_update 를 찾을 수 없습니다 (.build/artifacts)." >&2; exit 1; }
+if ! "$SPARKLE_BIN/generate_keys" --account "$ACCOUNT" -p >/dev/null 2>&1; then
+  echo "키체인에 EdDSA 개인키(계정 $ACCOUNT)가 없습니다. docs/RELEASING.md 의 '서명 키' 를 보세요." >&2
+  exit 1
+fi
+PUBLIC_KEY="$("$SPARKLE_BIN/generate_keys" --account "$ACCOUNT" -p)"
+[ "$PUBLIC_KEY" = "$($PB -c 'Print :SUPublicEDKey' "$PLIST")" ] || { echo "키체인 공개키와 Info.plist 의 SUPublicEDKey 가 다릅니다." >&2; exit 1; }
+
+# 1) 버전 올리기
+CURRENT_BUILD="$($PB -c 'Print :CFBundleVersion' "$PLIST")"
+CURRENT_VERSION="$($PB -c 'Print :CFBundleShortVersionString' "$PLIST")"
+if [ "$DRY_RUN" = 1 ]; then
+  # 시험 실행: 끝나면(실패해도) Info.plist 버전을 원래대로 돌린다.
+  trap '$PB -c "Set :CFBundleShortVersionString $CURRENT_VERSION" -c "Set :CFBundleVersion $CURRENT_BUILD" "$PLIST"' EXIT
+fi
+BUILD="${BUILD:-$((CURRENT_BUILD + 1))}"
+$PB -c "Set :CFBundleShortVersionString $VERSION" "$PLIST"
+$PB -c "Set :CFBundleVersion $BUILD" "$PLIST"
+echo "▶ Islet $VERSION ($BUILD)"
+
+# 2) 빌드 (scripts/build-app.sh: 같은 인증서로 서명 → 업데이트 후에도 권한 유지)
+"$ROOT/scripts/build-app.sh" release
+
+# 3) zip (Sparkle 이 풀어서 설치한다. ditto 로 만들어야 심볼릭 링크·확장 속성이 보존된다)
+DIST="$ROOT/dist"
+ZIP="$DIST/Islet-$VERSION.zip"
+mkdir -p "$DIST"
+rm -f "$ZIP"
+ditto -c -k --sequesterRsrc --keepParent "$ROOT/build.noindex/Islet.app" "$ZIP"
+
+# 4) EdDSA 서명 (개인키는 키체인에서만 읽는다)
+SIGN_OUTPUT="$("$SPARKLE_BIN/sign_update" --account "$ACCOUNT" "$ZIP")"
+SIGNATURE="$(sed -n 's/.*sparkle:edSignature="\([^"]*\)".*/\1/p' <<<"$SIGN_OUTPUT")"
+LENGTH="$(sed -n 's/.*length="\([^"]*\)".*/\1/p' <<<"$SIGN_OUTPUT")"
+[ -n "$SIGNATURE" ] && [ -n "$LENGTH" ] || { echo "sign_update 출력을 읽지 못했습니다: $SIGN_OUTPUT" >&2; exit 1; }
+
+# 5) appcast 갱신
+python3 "$ROOT/scripts/appcast.py" --appcast "$APPCAST" --version "$VERSION" --build "$BUILD" \
+  --url "$DOWNLOAD_BASE/Islet-$VERSION.zip" --length "$LENGTH" --signature "$SIGNATURE" \
+  --notes-url "https://github.com/$REPO/releases/tag/$TAG" ${NOTES:+--notes-file "$NOTES"}
+
+if [ "$DRY_RUN" = 1 ]; then
+  echo "dry-run 끝: $ZIP, $APPCAST (커밋·릴리스 안 함, Info.plist 버전은 원래대로)"
+  exit 0
+fi
+
+# 6) 커밋·태그·푸시
+git add "$PLIST" "$APPCAST"
+git commit -m "릴리스 $TAG"
+git tag "$TAG"
+git push origin main "$TAG"
+
+# 7) GitHub 릴리스 (zip + appcast.xml). 앱은 releases/latest/download/appcast.xml 을 본다.
+if [ -n "$NOTES" ]; then NOTE_ARGS=(--notes-file "$NOTES"); else NOTE_ARGS=(--generate-notes); fi
+gh release create "$TAG" "$ZIP" "$APPCAST" --repo "$REPO" --title "Islet $VERSION" "${NOTE_ARGS[@]}"
+echo "릴리스 완료: https://github.com/$REPO/releases/tag/$TAG"

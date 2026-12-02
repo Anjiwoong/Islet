@@ -10,6 +10,10 @@ let package = Package(
     products: [
         .executable(name: "Islet", targets: ["Islet"]),
     ],
+    dependencies: [
+        // 자동 업데이트 (GitHub 릴리스 + appcast). docs/RELEASING.md 참고.
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.6.0"),
+    ],
     targets: [
         .target(name: "IsletCore"),
     ] + featureModules.map { name in
@@ -17,7 +21,7 @@ let package = Package(
     } + [
         .executableTarget(
             name: "Islet",
-            dependencies: ["IsletCore"] + featureModules.map { .byName(name: $0) }
+            dependencies: ["IsletCore", .product(name: "Sparkle", package: "Sparkle")] + featureModules.map { .byName(name: $0) }
         ),
         .testTarget(
             name: "IsletTests",

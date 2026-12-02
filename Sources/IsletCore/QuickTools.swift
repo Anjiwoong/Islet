@@ -45,6 +45,7 @@ public final class QuickTools: ObservableObject {
     public var onDeactivateKeepAwake: () -> Void = {}
     public var onToggleKeyboardClean: () -> Void = {}
     public var onToggleInputSource: () -> Void = {}
+    public var onCheckForUpdates: () -> Void = {}
     /// 기능 화면을 열 때 패널을 닫는 등 앱이 끼워 넣을 일.
     public var onWillNavigate: () -> Void = {}
 
@@ -66,6 +67,11 @@ public final class QuickTools: ObservableObject {
 
     public func toggleKeyboardClean() { onToggleKeyboardClean() }
     public func toggleInputSource() { onToggleInputSource() }
+
+    public func checkForUpdates() {
+        onWillNavigate()
+        onCheckForUpdates()
+    }
 
     public func openSettings(page: String? = nil) {
         onWillNavigate()
