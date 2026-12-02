@@ -11,6 +11,7 @@ import Uninstaller
 import KeepAwake
 import Island
 import KeyboardClean
+import Clipboard
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -20,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let keepAwake = KeepAwakeFeature()
     let keyboardClean = KeyboardCleanFeature()
     let island = IslandFeature()
+    let clipboard = ClipboardFeature()
     lazy var apps = AppsFeature(launcher: launcher.store, inputSource: inputSource.store)
 
     /// 시작·종료 순서. 설정 창 사이드바 배치는 SettingsLayout 이 정한다.
@@ -33,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UninstallerFeature(),
         keepAwake,
         keyboardClean,
+        clipboard,
         island,
     ]
 
@@ -162,7 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func renderSnapshots(to dir: URL) {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let router = SettingsRouter()
-        for page in ["general", "apps", "window", "keepAwake", "island"] {
+        for page in ["general", "apps", "window", "keepAwake", "clipboard", "island"] {
             router.selection = page
             if page == "apps" { apps.model.select(path: "/System/Applications/Calculator.app") }
             Snapshot.render(SettingsRootView(features: features, router: router), size: CGSize(width: 880, height: 600),
@@ -204,6 +207,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Snapshot.render(island.snapshotView(tab: .music, event: event), size: CGSize(width: 640, height: 200), name: name, to: dir, titled: false)
         }
         Snapshot.render(island.snapshotView(tab: .alerts), size: CGSize(width: 700, height: 200), name: "island-alerts", to: dir, titled: false)
+        // 클립보드 기록 팝업: 예시 기록으로 (실제 기록은 건드리지 않음).
+        let clipDir = FileManager.default.temporaryDirectory.appendingPathComponent("islet-snapshot-clip-\(UUID().uuidString)")
+        let demoHistory = ClipboardHistory(directory: clipDir)
+        let now = Date()
+        demoHistory.add(.files(["/System/Applications/Calculator.app"], source: "com.apple.finder", date: now.addingTimeInterval(-3600 * 26)))
+        demoHistory.add(.text("https://github.com/Anjiwoong/Islet", source: "com.apple.Safari", date: now.addingTimeInterval(-3600 * 3)))
+        demoHistory.add(.text("회의 시간: 목요일 오후 3시, 3층 대회의실", source: "com.apple.Notes", date: now.addingTimeInterval(-1800)))
+        demoHistory.add(.text("brew install --cask islet", source: "com.apple.Terminal", date: now.addingTimeInterval(-240)))
+        demoHistory.add(.text("안녕하세요! 보내 주신 시안 잘 받았습니다.\n내일 오전까지 의견 정리해서 드릴게요.", source: "com.apple.mail", date: now.addingTimeInterval(-60)))
+        if let first = demoHistory.items.last { demoHistory.togglePin(first.id) }
+        Snapshot.render(ClipboardFeature.snapshotView(history: demoHistory), size: CGSize(width: 460, height: 500), name: "clipboard-popup", to: dir, titled: false)
+        try? FileManager.default.removeItem(at: clipDir)
         // 보관함: 파일 몇 개를 담은 임시 보관함으로 (실제 보관함은 건드리지 않음).
         let shelfDir = FileManager.default.temporaryDirectory.appendingPathComponent("islet-snapshot-shelf-\(UUID().uuidString)")
         let demoShelf = ShelfStore(directory: shelfDir.appendingPathComponent("store"))

@@ -63,7 +63,7 @@ enum SettingsLayout {
     static let groups: [[String]] = [
         ["general"],
         ["apps", "inputSource", "window", "appSwitcher"],
-        ["uninstaller", "keepAwake", "keyboardClean"],
+        ["uninstaller", "keepAwake", "keyboardClean", "clipboard"],
         ["island"],
     ]
 
@@ -78,6 +78,7 @@ enum SettingsLayout {
         case "uninstaller": .red
         case "keepAwake": .brown
         case "keyboardClean": .teal
+        case "clipboard": .purple
         case "island": Color(white: 0.12)
         default: .gray
         }
