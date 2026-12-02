@@ -134,6 +134,10 @@ public final class ShelfStore: ObservableObject {
     }
 
     private func load() {
+        // 예전 버전이 0755 로 만든 보관함 폴더도 본인만 읽게 (보관한 것이 없어도).
+        if fileManager.fileExists(atPath: directory.path) {
+            try? PrivateStorage.prepareDirectory(directory, base: directory.deletingLastPathComponent())
+        }
         guard let data = try? Data(contentsOf: indexURL),
               let stored = try? JSONDecoder().decode([Item].self, from: data) else { return }
         items = stored
