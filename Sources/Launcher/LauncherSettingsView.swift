@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 import IsletCore
 
 struct LauncherSettingsView: View {
@@ -34,15 +33,7 @@ struct LauncherSettingsView: View {
     }
 
     private func chooseApp() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.application]
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.prompt = "추가"
-        if panel.runModal() == .OK {
-            panel.urls.forEach(store.add(appURL:))
-        }
+        AppBundle.chooseApplications().forEach(store.add(appURL:))
     }
 }
 

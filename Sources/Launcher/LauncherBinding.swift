@@ -21,11 +21,8 @@ public struct LauncherBinding: Codable, Identifiable, Hashable, Sendable {
     }
 
     public init(appURL: URL, combo: KeyCombo? = nil) {
-        let bundle = Bundle(url: appURL)
-        let name = (bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
-            ?? (bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String)
-            ?? appURL.deletingPathExtension().lastPathComponent
-        self.init(appPath: appURL.path, bundleIdentifier: bundle?.bundleIdentifier, displayName: name, combo: combo)
+        self.init(appPath: appURL.path, bundleIdentifier: AppBundle.bundleIdentifier(at: appURL),
+                  displayName: AppBundle.displayName(at: appURL), combo: combo)
     }
 
     public var appURL: URL { URL(fileURLWithPath: appPath) }
