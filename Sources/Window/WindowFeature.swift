@@ -92,7 +92,7 @@ struct WindowSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("단축키·드래그로 맨 앞 창을 정렬합니다. 기본 단축키는 Magnet 과 같습니다.")
+            Text("단축키·드래그로 맨 앞 창을 정렬합니다. 단축키는 아래에서 바꿀 수 있습니다.")
                 .foregroundStyle(.secondary)
 
 
