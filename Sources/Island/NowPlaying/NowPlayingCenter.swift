@@ -13,7 +13,7 @@ public final class NowPlayingCenter: ObservableObject {
             switch self {
             case .none: "꺼짐"
             case .mediaRemoteAdapter: "시스템 Now Playing (MediaRemote 어댑터)"
-            case .appleScript(let reason): "Apple Music·Spotify AppleScript 폴백 — \(reason)"
+            case .appleScript(let reason): "음악 앱 AppleScript 대체 경로 — \(reason)"
             }
         }
     }
