@@ -1,25 +1,57 @@
 import AppKit
 import CoreAudio
 import AudioToolbox
+import CoreBluetooth
 import IOBluetooth
 import IsletCore
 
 /// 블루투스 기기(AirPods 등) 연결·해제.
+///
+/// 주의: 블루투스 권한이 아직 결정되지 않은 상태에서 메인 스레드에서 IOBluetooth 알림을 등록하면,
+/// IOBluetooth 가 권한 응답(메인 큐로 옴)을 기다리며 메인 스레드를 막아 앱 전체가 멈춘다.
+/// 그래서 권한이 '허용'일 때만 등록하고, 미결정이면 CoreBluetooth 로 권한을 비동기로 요청한 뒤 허용되면 등록한다.
 @MainActor
-final class BluetoothMonitor: NSObject {
+final class BluetoothMonitor: NSObject, CBCentralManagerDelegate {
     var onEvent: ((IsletEvent) -> Void)?
     private var connectNotification: IOBluetoothUserNotification?
     private var disconnectNotifications: [IOBluetoothUserNotification] = []
+    private var authorizationRequester: CBCentralManager?
+    private var wantsRunning = false
     /// 등록 직후 이미 연결된 기기들에 대해서도 연결 알림이 오므로 잠시 무시한다.
     private var quietUntil = Date.distantPast
 
     func start() {
+        wantsRunning = true
+        switch CBManager.authorization {
+        case .allowedAlways:
+            register()
+        case .notDetermined:
+            // 권한 요청 대화상자를 띄우고, 결과는 centralManagerDidUpdateState 로 받는다 (메인 스레드를 막지 않음).
+            if authorizationRequester == nil {
+                authorizationRequester = CBCentralManager(delegate: self, queue: .main, options: [CBCentralManagerOptionShowPowerAlertKey: false])
+            }
+        default:
+            break // 거부·제한: 블루투스 이벤트 없이 동작
+        }
+    }
+
+    nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        MainActor.assumeIsolated {
+            guard CBManager.authorization != .notDetermined else { return }
+            authorizationRequester = nil
+            if wantsRunning && CBManager.authorization == .allowedAlways { register() }
+        }
+    }
+
+    private func register() {
         guard connectNotification == nil else { return }
         quietUntil = Date().addingTimeInterval(2)
         connectNotification = IOBluetoothDevice.register(forConnectNotifications: self, selector: #selector(deviceConnected(_:device:)))
     }
 
     func stop() {
+        wantsRunning = false
+        authorizationRequester = nil
         connectNotification?.unregister()
         connectNotification = nil
         disconnectNotifications.forEach { $0.unregister() }

@@ -18,17 +18,28 @@ LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchS
 # 실행 중인 Islet 종료 (정상 종료 요청 → 5초 안에 안 끝나면 강제 종료)
 if pgrep -f "Islet.app/Contents/MacOS/Islet" >/dev/null; then
   echo "실행 중인 Islet 종료 중…"
-  osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 || true
+  # 응답 없는 앱에 quit 을 보내면 AppleScript 가 오래 기다리므로 백그라운드로 보내고 기다리지 않는다.
+  (osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 &)
   for _ in $(seq 1 25); do
     pgrep -f "Islet.app/Contents/MacOS/Islet" >/dev/null || break
     sleep 0.2
   done
   pkill -f "Islet.app/Contents/MacOS/Islet" 2>/dev/null || true
+  sleep 0.5
+  pkill -9 -f "Islet.app/Contents/MacOS/Islet" 2>/dev/null || true
 fi
 
 echo "$DEST 에 설치 중…"
-rm -rf "$DEST"
-ditto "$BUILT" "$DEST"
+# 새 번들을 옆에 먼저 복사한 뒤 바꿔 끼운다 (중간에 실패해도 반쪽짜리 앱이 남지 않게).
+STAGING="/Applications/.Islet.app.installing"
+rm -rf "$STAGING"
+ditto "$BUILT" "$STAGING"
+if [ -e "$DEST" ] && ! rm -rf "$DEST"; then
+  echo "오류: 기존 $DEST 를 지울 수 없습니다. 시스템 설정 › 개인정보 보호 및 보안 › 앱 관리에서 터미널을 허용하거나, Finder 에서 직접 휴지통으로 옮긴 뒤 다시 실행하세요." >&2
+  rm -rf "$STAGING"
+  exit 1
+fi
+mv "$STAGING" "$DEST"
 
 # LaunchServices: /Applications 것을 등록하고, 예전 빌드 폴더 경로의 등록은 지운다 (Spotlight·열기 대상 중복 방지).
 "$LSREGISTER" -f "$DEST" >/dev/null 2>&1 || true
