@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let keyboardClean = KeyboardCleanFeature()
     let island = IslandFeature()
     let clipboard = ClipboardFeature()
+    lazy var screenshots = ScreenshotsFeature(island: island)
     lazy var apps = AppsFeature(launcher: launcher.store, inputSource: inputSource.store)
     lazy var notchLayout = LayoutFeature(kind: .notch) { [unowned self] in self.island.layoutPreview() }
     lazy var menuBarLayout = LayoutFeature(kind: .menuBar) { [unowned self] in AnyView(self.makePanel()) }
@@ -39,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         keyboardClean,
         clipboard,
         island,
+        screenshots,
         notchLayout,
         menuBarLayout,
     ]

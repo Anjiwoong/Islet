@@ -40,9 +40,14 @@ enum IslandNotice {
 
     static func iconSize(collapsedHeight h: CGFloat) -> CGFloat { max(14, h - 10) }
 
+    /// 왼쪽 날개 아이콘 폭: 스크린샷 썸네일은 가로로 넓게(1.6배), 나머지는 정사각형.
+    static func iconWidth(for event: IsletEvent, size: CGFloat) -> CGFloat {
+        event.imagePath != nil ? (size * 1.6).rounded() : size
+    }
+
     static func mode(for event: IsletEvent, collapsedHeight h: CGFloat) -> IslandGeometry.Mode {
         let p = parts(for: event)
-        let left = iconSize(collapsedHeight: h) + (p.left.map { 6 + textWidth($0, label: true) } ?? 0)
+        let left = iconWidth(for: event, size: iconSize(collapsedHeight: h)) + (p.left.map { 6 + textWidth($0, label: true) } ?? 0)
         let right: CGFloat = p.progress != nil ? progressWidth + 6 + 26 : (p.right.map { textWidth($0, label: p.left == nil) } ?? 0)
         return .notification(left: IslandGeometry.leftWing(forContentWidth: left),
                              right: IslandGeometry.rightWing(forContentWidth: right))

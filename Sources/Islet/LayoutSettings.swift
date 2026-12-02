@@ -44,7 +44,7 @@ struct NotchLayoutView: View {
                 preview()
 
                 LayoutGroup(title: "펼친 아일랜드 탭",
-                            footer: "켠 탭만 왼쪽부터 이 순서로 보입니다. 다른 앱 알림을 받으면 '알림' 탭이 끝에 붙습니다. 탭은 하나 이상 켜 두어야 합니다.") {
+                            footer: "켠 탭만 왼쪽부터 이 순서로 보입니다. 보관함·스크린샷은 담긴 것이 있을 때만 보이고, 다른 앱 알림을 받으면 '알림' 탭이 끝에 붙습니다. 탭은 하나 이상 켜 두어야 합니다.") {
                     ReorderableRows(entries: layout.values.islandTabs.entries.map(\.id),
                                     isEnabled: { layout.values.islandTabs.isEnabled($0) },
                                     setEnabled: { layout.setTab($1, enabled: $0) },
@@ -78,6 +78,7 @@ struct NotchLayoutView: View {
         case .music: "지금 재생 중인 곡과 재생 컨트롤"
         case .tools: "아래에서 고른 도구 타일"
         case .shelf: "노치로 끌어 온 파일 (설정 › 아일랜드에서 보관함을 켰을 때)"
+        case .screenshots: "최근 스크린샷 (찍은 것이 있을 때만 보임)"
         }
     }
 }

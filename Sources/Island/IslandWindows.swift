@@ -66,10 +66,12 @@ final class IslandWindowController {
     /// 파일을 끌어 와 펼친 경우 (끌기를 거두면 다시 접는다).
     private var expandedForDrag = false
 
-    init(screen: IslandScreen, placement: IslandPlacement, nowPlaying: NowPlayingCenter, inbox: NotificationInbox, shelf: ShelfStore) {
+    init(screen: IslandScreen, placement: IslandPlacement, nowPlaying: NowPlayingCenter, inbox: NotificationInbox, shelf: ShelfStore,
+         screenshots: ScreenshotStore) {
         screenID = screen.id
         model = IslandViewModel(geometry: screen.geometry(placement: placement), nowPlaying: nowPlaying, shelf: shelf)
         model.inbox = inbox
+        model.screenshots = screenshots
         panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -213,6 +215,13 @@ final class IslandWindowController {
             onOpenApp?(bid)
             return
         }
+        // 스크린샷 날개를 누르면 스크린샷 탭을 펼친다.
+        if model.mode.isNotification, model.event?.kind == .screenshot {
+            isPinned = true
+            model.tab = .screenshots
+            model.mode = .expanded
+            return
+        }
         if isExpanded {
             isPinned = false
             restoreMode()
@@ -244,14 +253,16 @@ final class IslandManager {
 
     let inbox: NotificationInbox
     let shelf: ShelfStore
+    let screenshots: ScreenshotStore
     /// 알림을 눌렀을 때 (번들 ID) — 기능이 연결.
     var onOpenApp: ((String) -> Void)?
 
-    init(settings: IslandSettings, nowPlaying: NowPlayingCenter, inbox: NotificationInbox, shelf: ShelfStore) {
+    init(settings: IslandSettings, nowPlaying: NowPlayingCenter, inbox: NotificationInbox, shelf: ShelfStore, screenshots: ScreenshotStore) {
         self.settings = settings
         self.nowPlaying = nowPlaying
         self.inbox = inbox
         self.shelf = shelf
+        self.screenshots = screenshots
     }
 
     /// 보관함에 넣고, 모든 화면의 접힌 모양(개수 배지)을 갱신.
@@ -321,12 +332,14 @@ final class IslandManager {
             if let controller = controllers[screen.id] {
                 controller.update(geometry: geometry)
             } else {
-                let controller = IslandWindowController(screen: screen, placement: settings.values.placement, nowPlaying: nowPlaying, inbox: inbox, shelf: shelf)
+                let controller = IslandWindowController(screen: screen, placement: settings.values.placement, nowPlaying: nowPlaying, inbox: inbox, shelf: shelf,
+                                                        screenshots: screenshots)
                 controller.onOpenApp = { [weak self] bid in self?.openApp(bid) }
                 controller.onDropFiles = { [weak self] urls in self?.store(urls) ?? 0 }
                 controllers[screen.id] = controller
             }
             controllers[screen.id]?.model.showMusic = settings.values.showMusic
+            controllers[screen.id]?.model.screenshotsEnabled = settings.values.screenshotsEnabled
             controllers[screen.id]?.model.showUnreadBadge = settings.values.showAppNotifications && settings.values.showUnreadBadge
             controllers[screen.id]?.setShelfEnabled(settings.values.shelfEnabled)
             controllers[screen.id]?.eventsOnly = plan.eventsOnlyID == screen.id

@@ -155,16 +155,25 @@ enum ShelfIcons {
 struct FileDragSource<Content: View>: NSViewRepresentable {
     let urls: [URL]
     var onDoubleClick: (() -> Void)? = nil
+    /// 끌지 않고 한 번 눌렀을 때.
+    var onClick: (() -> Void)? = nil
+    /// 끌 때 보일 그림 (nil 이면 파일 아이콘).
+    var dragImage: NSImage? = nil
     @ViewBuilder var content: Content
 
     func makeNSView(context: Context) -> FileDragHostView<Content> {
-        FileDragHostView(rootView: content, urls: urls, onDoubleClick: onDoubleClick)
+        let view = FileDragHostView(rootView: content, urls: urls, onDoubleClick: onDoubleClick)
+        view.onClick = onClick
+        view.dragImage = dragImage
+        return view
     }
 
     func updateNSView(_ view: FileDragHostView<Content>, context: Context) {
         view.rootView = content
         view.urls = urls
         view.onDoubleClick = onDoubleClick
+        view.onClick = onClick
+        view.dragImage = dragImage
     }
 }
 
@@ -172,6 +181,8 @@ struct FileDragSource<Content: View>: NSViewRepresentable {
 final class FileDragHostView<Content: View>: NSView, NSDraggingSource {
     var urls: [URL]
     var onDoubleClick: (() -> Void)?
+    var onClick: (() -> Void)?
+    var dragImage: NSImage?
     var rootView: Content {
         get { hosting.rootView }
         set { hosting.rootView = newValue }
@@ -218,15 +229,24 @@ final class FileDragHostView<Content: View>: NSView, NSDraggingSource {
         let origin = convert(start.locationInWindow, from: nil)
         let items = urls.enumerated().map { index, url -> NSDraggingItem in
             let item = NSDraggingItem(pasteboardWriter: url as NSURL)
-            let icon = NSWorkspace.shared.icon(forFile: url.path)
+            let icon = dragImage ?? NSWorkspace.shared.icon(forFile: url.path)
             let offset = CGFloat(min(index, 4)) * 4
-            item.setDraggingFrame(NSRect(x: origin.x - 24 + offset, y: origin.y - 24 - offset, width: 48, height: 48), contents: icon)
+            // 미리보기 그림은 비율을 지켜 최대 96pt, 아이콘은 48pt.
+            let side: CGFloat = dragImage == nil ? 48 : 96
+            let ratio = icon.size.height > 0 ? icon.size.width / icon.size.height : 1
+            let size = ratio >= 1 ? NSSize(width: side, height: side / ratio) : NSSize(width: side * ratio, height: side)
+            item.setDraggingFrame(NSRect(x: origin.x - size.width / 2 + offset, y: origin.y - size.height / 2 - offset,
+                                         width: size.width, height: size.height), contents: icon)
             return item
         }
         beginDraggingSession(with: items, event: event, source: self)
     }
 
-    override func mouseUp(with event: NSEvent) { mouseDownEvent = nil }
+    override func mouseUp(with event: NSEvent) {
+        // 끌기를 시작하지 않은 채 손을 떼면 클릭.
+        if mouseDownEvent != nil, event.clickCount == 1 { onClick?() }
+        mouseDownEvent = nil
+    }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         context == .outsideApplication ? [.copy, .generic] : []

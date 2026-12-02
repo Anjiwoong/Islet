@@ -64,13 +64,14 @@ public enum QuickTile: String, Codable, CaseIterable, Sendable {
 
 /// 펼친 아일랜드에서 고를 수 있는 탭 (알림 탭은 받은 알림이 있을 때 자동으로 붙는다).
 public enum IslandTabKind: String, Codable, CaseIterable, Sendable {
-    case music, tools, shelf
+    case music, tools, shelf, screenshots
 
     public var title: String {
         switch self {
         case .music: "음악"
         case .tools: "도구"
         case .shelf: "보관함"
+        case .screenshots: "스크린샷"
         }
     }
 
@@ -79,8 +80,12 @@ public enum IslandTabKind: String, Codable, CaseIterable, Sendable {
         case .music: "music.note"
         case .tools: "square.grid.2x2"
         case .shelf: "tray.full"
+        case .screenshots: "camera.viewfinder"
         }
     }
+
+    /// 보일 내용이 있을 때만 나타나는 탭.
+    public var isConditional: Bool { self == .screenshots }
 }
 
 /// 순서가 있는 켜기/끄기 목록 (순수 값 — 테스트 대상).
@@ -153,7 +158,8 @@ public final class QuickLayoutStore: ObservableObject {
                                     .init(id: .shelf, enabled: true), .init(id: .keyboardClean, enabled: true),
                                     .init(id: .inputSource, enabled: false), .init(id: .uninstaller, enabled: false),
                                     .init(id: .appSettings, enabled: false)]),
-            islandTabs: LayoutList([.init(id: .music, enabled: true), .init(id: .tools, enabled: true), .init(id: .shelf, enabled: true)]))
+            islandTabs: LayoutList([.init(id: .music, enabled: true), .init(id: .tools, enabled: true), .init(id: .shelf, enabled: true),
+                                    .init(id: .screenshots, enabled: true)]))
 
         func normalized() -> Values {
             let d = Values.defaults
@@ -186,9 +192,9 @@ public final class QuickLayoutStore: ObservableObject {
         values.panelTiles = Values.defaults.panelTiles
     }
 
-    /// 아일랜드 탭은 하나 이상 켜져 있어야 한다.
+    /// 늘 보이는 아일랜드 탭(스크린샷처럼 있을 때만 보이는 탭 제외)은 하나 이상 켜져 있어야 한다.
     public func setTab(_ tab: IslandTabKind, enabled: Bool) {
-        if !enabled && values.islandTabs.enabledIDs == [tab] { return }
+        if !enabled && values.islandTabs.enabledIDs.filter({ !$0.isConditional }) == [tab] { return }
         values.islandTabs.setEnabled(enabled, tab)
     }
 }

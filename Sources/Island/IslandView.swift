@@ -16,6 +16,8 @@ final class IslandViewModel: ObservableObject {
     @Published var shelfEnabled = true
     /// 파일을 끌어 노치 위에 올려 둔 동안 true (드롭 영역 표시).
     @Published var isDropTargeted = false
+    /// 스크린샷 미리보기 사용 (설정).
+    @Published var screenshotsEnabled = true
     /// 설정 미리보기: 탭 전환만 되고 타일·버튼은 동작하지 않는다.
     var isPreview = false
     let nowPlaying: NowPlayingCenter
@@ -24,6 +26,7 @@ final class IslandViewModel: ObservableObject {
     let layout: QuickLayoutStore
     let tools = QuickTools.shared
     var inbox = NotificationInbox()
+    var screenshots = ScreenshotStore(defaults: nil)
     var onTap: (() -> Void)?
 
     init(geometry: IslandGeometry, nowPlaying: NowPlayingCenter, shelf: ShelfStore, layout: QuickLayoutStore? = nil) {
@@ -49,6 +52,7 @@ final class IslandViewModel: ObservableObject {
             case .music: .music
             case .tools: .tools
             case .shelf: shelfEnabled ? .shelf : nil
+            case .screenshots: screenshotsEnabled && !screenshots.shots.isEmpty ? .screenshots : nil
             }
         }
         if result.isEmpty { result = [.tools] }
@@ -73,13 +77,14 @@ final class IslandViewModel: ObservableObject {
 
 /// 펼친 아일랜드의 탭.
 public enum IslandTab: String, CaseIterable, Sendable {
-    case music, tools, shelf, alerts
+    case music, tools, shelf, screenshots, alerts
 
     var title: String {
         switch self {
         case .music: "음악"
         case .tools: "도구"
         case .shelf: "보관함"
+        case .screenshots: "스크린샷"
         case .alerts: "알림"
         }
     }
@@ -88,6 +93,7 @@ public enum IslandTab: String, CaseIterable, Sendable {
         case .music: "music.note"
         case .tools: "square.grid.2x2"
         case .shelf: "tray.full"
+        case .screenshots: "camera.viewfinder"
         case .alerts: "bell"
         }
     }
@@ -105,6 +111,7 @@ struct IslandView: View {
     @ObservedObject var shelf: ShelfStore
     @ObservedObject var layout: QuickLayoutStore
     @ObservedObject var inbox: NotificationInbox
+    @ObservedObject var screenshots: ScreenshotStore
 
     init(model: IslandViewModel) {
         self.model = model
@@ -112,6 +119,7 @@ struct IslandView: View {
         self.shelf = model.shelf
         self.layout = model.layout
         self.inbox = model.inbox
+        self.screenshots = model.screenshots
     }
 
     var body: some View {
@@ -279,7 +287,17 @@ struct IslandView: View {
 
     @ViewBuilder
     private func eventIcon(_ event: IsletEvent, size: CGFloat) -> some View {
-        if let bid = event.appBundleIdentifier, let icon = IslandAppIcons.icon(for: bid) {
+        if let path = event.imagePath, let image = ScreenshotStore.thumbnail(for: path) {
+            // 스크린샷 썸네일: 높이는 아이콘 크기, 폭은 비율대로(최대 1.8배).
+            Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+                .frame(width: IslandNotice.iconWidth(for: event, size: size), height: size)
+                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5))
+        } else if let hex = event.colorHex, let color = Color(hex: hex) {
+            RoundedRectangle(cornerRadius: 5, style: .continuous).fill(color)
+                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color.white.opacity(0.5), lineWidth: 1))
+                .frame(width: size, height: size)
+        } else if let bid = event.appBundleIdentifier, let icon = IslandAppIcons.icon(for: bid) {
             Image(nsImage: icon).resizable().interpolation(.high).frame(width: size, height: size)
         } else if event.kind == .music, nowPlaying.artwork != nil {
             artwork(size: size, radius: 4)
@@ -302,6 +320,7 @@ struct IslandView: View {
                 case .music: musicTab
                 case .tools: IslandToolsTab(tools: model.tools)
                 case .shelf: IslandShelfTab(shelf: model.shelf, isDropTargeted: model.isDropTargeted)
+                case .screenshots: IslandScreenshotsTab(store: model.screenshots)
                 case .alerts: IslandAlertsTab(inbox: model.inbox)
                 }
             }

@@ -16,7 +16,9 @@ public final class IslandFeature: IsletFeature {
     public let inbox: NotificationInbox
     /// 노치로 끌어 온 파일 보관함 (재시작 후에도 유지).
     public let shelf = ShelfStore()
-    private lazy var manager = IslandManager(settings: settings, nowPlaying: nowPlaying, inbox: inbox, shelf: shelf)
+    /// 최근 스크린샷 (시스템 스크린샷 저장 위치 감시).
+    public let screenshots = ScreenshotStore()
+    private lazy var manager = IslandManager(settings: settings, nowPlaying: nowPlaying, inbox: inbox, shelf: shelf, screenshots: screenshots)
     private let mirror = NotificationMirror()
     /// 앱 번들 ID → 그 앱의 마지막 배너 ID (누르면 그 배너를 열기).
     private var lastBanner: [String: String] = [:]
@@ -48,6 +50,10 @@ public final class IslandFeature: IsletFeature {
             return self.mirror.close(bannerID: id)
         }
         inbox.onOpen = { [weak self] item in self?.open(item) }
+        screenshots.onNewShot = { shot in
+            IsletEvents.post(IsletEvent(kind: .screenshot, symbol: "camera.viewfinder", title: "스크린샷",
+                                        detail: "눌러서 보기 · 끌어서 놓기", duration: 4.5, imagePath: shot.path))
+        }
         mirror.onBanner = { [weak self] banner in self?.handle(banner) }
         mirror.shouldHideNative = { [weak self] banner in
             guard let self, self.settings.values.showAppNotifications, self.settings.values.hideSystemBanners else { return false }
@@ -96,6 +102,7 @@ public final class IslandFeature: IsletFeature {
 
     public func stop() {
         mirror.stop()
+        screenshots.stop()
         permissionTimer?.invalidate(); permissionTimer = nil
         manager.stop()
         nowPlaying.stop()
@@ -186,6 +193,8 @@ public final class IslandFeature: IsletFeature {
     private func applySettings() {
         updateMirror()
         inbox.retention = settings.values.notificationRetention
+        screenshots.limit = settings.values.screenshotKeepCount
+        if settings.values.screenshotsEnabled { screenshots.start() } else { screenshots.stop() }
         if settings.values.showMusic { nowPlaying.start() } else { nowPlaying.stop() }
         // 밝기는 폴링이므로 표시할 때만 돌린다.
         if settings.shows(.brightness) { brightness.start() } else { brightness.stop() }
@@ -325,7 +334,7 @@ struct IslandSettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("잠깐 표시할 이벤트") {
-                    ForEach(IsletEvent.Kind.allCases.filter { $0 != .general && $0 != .appNotification }, id: \.self) { kind in
+                    ForEach(IsletEvent.Kind.allCases.filter { ![.general, .appNotification, .screenshot, .color].contains($0) }, id: \.self) { kind in
                         Toggle(kind.title, isOn: Binding(get: { settings.shows(kind) }, set: { settings.setShows($0, kind) }))
                     }
                     Button("테스트 이벤트 보내기") {

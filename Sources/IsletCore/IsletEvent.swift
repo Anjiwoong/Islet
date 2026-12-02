@@ -3,7 +3,7 @@ import Foundation
 /// 아일랜드에 잠깐 띄울 이벤트 (잠자기 방지 켜짐, 입력기 전환, 곡 변경, 충전 연결 등).
 public struct IsletEvent: Equatable, Sendable {
     public enum Kind: String, CaseIterable, Codable, Sendable {
-        case keepAwake, inputSource, keyboardClean, music, power, bluetooth, volume, brightness, appNotification, general
+        case keepAwake, inputSource, keyboardClean, music, power, bluetooth, volume, brightness, appNotification, screenshot, color, general
 
         public var title: String {
             switch self {
@@ -16,6 +16,8 @@ public struct IsletEvent: Equatable, Sendable {
             case .volume: "볼륨"
             case .brightness: "밝기"
             case .appNotification: "다른 앱 알림"
+            case .screenshot: "스크린샷"
+            case .color: "색상 추출"
             case .general: "기타"
             }
         }
@@ -31,9 +33,13 @@ public struct IsletEvent: Equatable, Sendable {
     public var appBundleIdentifier: String?
     /// 보여 줄 시간 (nil = 기본 2.2초).
     public var duration: TimeInterval?
+    /// 왼쪽 날개에 아이콘 대신 보일 그림 파일 (스크린샷 썸네일).
+    public var imagePath: String?
+    /// 왼쪽 날개에 아이콘 대신 보일 색 견본 ("#RRGGBB").
+    public var colorHex: String?
 
     public init(kind: Kind, symbol: String, title: String, detail: String? = nil, progress: Double? = nil,
-                appBundleIdentifier: String? = nil, duration: TimeInterval? = nil) {
+                appBundleIdentifier: String? = nil, duration: TimeInterval? = nil, imagePath: String? = nil, colorHex: String? = nil) {
         self.kind = kind
         self.symbol = symbol
         self.title = title
@@ -41,6 +47,8 @@ public struct IsletEvent: Equatable, Sendable {
         self.progress = progress
         self.appBundleIdentifier = appBundleIdentifier
         self.duration = duration
+        self.imagePath = imagePath
+        self.colorHex = colorHex
     }
 }
 
