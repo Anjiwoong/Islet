@@ -29,6 +29,9 @@ public final class IslandFeature: IsletFeature {
     private let volume = VolumeMonitor()
     private let brightness = BrightnessMonitor()
     private var eventObserver: NSObjectProtocol?
+    private var activationObserver: NSObjectProtocol?
+    private var focusDwell = AppFocusDwell()
+    private var dwellWork: DispatchWorkItem?
     private var cancellables: Set<AnyCancellable> = []
 
     public init(settings: IslandSettings? = nil, inbox: NotificationInbox? = nil) {
@@ -50,6 +53,11 @@ public final class IslandFeature: IsletFeature {
             return self.mirror.close(bannerID: id)
         }
         inbox.onOpen = { [weak self] item in self?.open(item) }
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            let bid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
+            MainActor.assumeIsolated { self?.appActivated(bid) }
+        }
         QuickTools.shared.onShowSystemStatus = { [weak self] in self?.manager.showTab(.system) }
         QuickTools.shared.onShowAppVolume = { [weak self] in self?.manager.showTab(.music, appVolume: true) }
         screenshots.onNewShot = { shot in
@@ -110,6 +118,9 @@ public final class IslandFeature: IsletFeature {
         nowPlaying.stop()
         power.stop(); bluetooth.stop(); volume.stop(); brightness.stop()
         if let eventObserver { NotificationCenter.default.removeObserver(eventObserver) }
+        if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
+        activationObserver = nil
+        dwellWork?.cancel()
         eventObserver = nil
         cancellables.removeAll()
     }
@@ -166,6 +177,22 @@ public final class IslandFeature: IsletFeature {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
         NSWorkspace.shared.openApplication(at: url, configuration: config)
+    }
+
+    /// 알림을 보낸 앱이 앞으로 오면, 1.5초 넘게 머물 때(⌘Tab 으로 스쳐 지나간 게 아닐 때) 그 앱 알림을 지우거나 읽음 처리.
+    private func appActivated(_ bundleIdentifier: String?) {
+        dwellWork?.cancel()
+        focusDwell.activated(bundleIdentifier, at: Date())
+        guard let bundleIdentifier, settings.values.seenBehavior != .keep, inbox.hasItems(from: bundleIdentifier) else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            guard let seen = self.focusDwell.settled(frontmost: front, now: Date()) else { return }
+            let n = self.inbox.appWasSeen(bundleIdentifier: seen, behavior: self.settings.values.seenBehavior)
+            NSLog("[Islet.Notifications] \(seen) 을 열어 확인 → 알림 \(n)개 \(self.settings.values.seenBehavior.rawValue)")
+        }
+        dwellWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + AppFocusDwell.seconds, execute: work)
     }
 
     /// 목록의 알림 열기: 배너가 아직 있으면 배너를 누른 것처럼(그 대화로), 아니면 앱을 연다.
@@ -261,6 +288,13 @@ struct IslandSettingsView: View {
                         Toggle(isOn: $settings.values.showUnreadBadge) {
                             Text("안 읽은 알림 개수를 접힌 노치 옆에 표시")
                             Text("펼친 아일랜드의 '알림' 탭을 열면 읽음으로 바뀌어 배지가 사라집니다.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Picker(selection: $settings.values.seenBehavior) {
+                            ForEach(NotificationSeenBehavior.allCases, id: \.self) { Text($0.title).tag($0) }
+                        } label: {
+                            Text("알림을 보낸 앱을 직접 열면")
+                            Text("그 앱이 1.5초 넘게 앞에 있을 때만 처리합니다 (⌘Tab 으로 스쳐 지나갈 때는 그대로). 배지는 안 읽은 알림만 셉니다.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Picker("목록 보관 개수", selection: $settings.values.notificationKeepCount) {

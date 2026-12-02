@@ -1,6 +1,48 @@
 import AppKit
 import Foundation
 
+/// 알림을 보낸 앱을 직접 열었을 때 목록에서 어떻게 할지.
+public enum NotificationSeenBehavior: String, Codable, CaseIterable, Sendable {
+    /// 그 앱 알림을 목록에서 지운다.
+    case remove
+    /// 지우지 않고 읽음으로만 표시 (배지에서 빠짐).
+    case markRead
+    /// 그대로 둔다.
+    case keep
+
+    public var title: String {
+        switch self {
+        case .remove: "앱을 열면 그 앱 알림 지우기"
+        case .markRead: "지우지 않고 읽음 표시만"
+        case .keep: "그대로 두기"
+        }
+    }
+}
+
+/// 앱이 잠깐 스쳐 지나간 것(⌘Tab)이 아니라 실제로 앞에 머문 것인지 판단 (순수 — 테스트 대상).
+public struct AppFocusDwell: Equatable, Sendable {
+    /// 이만큼 이상 앞에 있어야 '확인했다'고 본다.
+    public static let seconds: TimeInterval = 1.5
+    public private(set) var current: String?
+    public private(set) var since: Date?
+
+    public init() {}
+
+    /// 앱이 앞으로 왔을 때.
+    public mutating func activated(_ bundleIdentifier: String?, at date: Date) {
+        current = bundleIdentifier
+        since = date
+    }
+
+    /// 지금 앞에 있는 앱이 `seconds` 이상 머물렀으면 그 번들 ID (한 번만 돌려준다).
+    public mutating func settled(frontmost: String?, now: Date, seconds: TimeInterval = AppFocusDwell.seconds) -> String? {
+        guard let current, let since, frontmost == current, now.timeIntervalSince(since) >= seconds - 0.01 else { return nil }
+        self.current = nil
+        self.since = nil
+        return current
+    }
+}
+
 /// 아일랜드에 보여 준 다른 앱 알림 목록 (펼친 아일랜드 '알림' 탭).
 /// 알림 센터의 데이터베이스는 읽지 않고, 화면에 뜬 배너에서 읽은 것만 담는다.
 /// 이 Mac 에만 저장해(Application Support/Islet/Notifications) 재시작 후에도 최근 목록을 유지하며,
@@ -147,6 +189,36 @@ public final class NotificationInbox: ObservableObject {
         items.removeAll { $0.groupKey == key }
         save()
         return closed
+    }
+
+    /// 알림을 보낸 앱을 사용자가 직접 열어 확인했을 때: 그 앱 알림을 지우거나 읽음으로만 표시한다.
+    /// 알림 센터 배너는 건드리지 않는다 (앱이 스스로 거둬들인다). 바뀐 알림 수를 돌려준다.
+    @discardableResult
+    public func appWasSeen(bundleIdentifier: String, behavior: NotificationSeenBehavior) -> Int {
+        let key = bundleIdentifier
+        switch behavior {
+        case .keep:
+            return 0
+        case .markRead:
+            var changed = 0
+            for i in items.indices where items[i].appBundleIdentifier == key && !items[i].isRead {
+                items[i].isRead = true
+                changed += 1
+            }
+            if changed > 0 { save() }
+            return changed
+        case .remove:
+            let before = items.count
+            items.removeAll { $0.appBundleIdentifier == key }
+            let removed = before - items.count
+            if removed > 0 { save() }
+            return removed
+        }
+    }
+
+    /// 그 앱의 알림이 목록에 있는지.
+    public func hasItems(from bundleIdentifier: String) -> Bool {
+        items.contains { $0.appBundleIdentifier == bundleIdentifier }
     }
 
     /// 모두 지우기.

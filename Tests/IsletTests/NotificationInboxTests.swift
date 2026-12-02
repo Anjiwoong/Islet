@@ -88,3 +88,53 @@ final class NotificationInboxTests: XCTestCase {
         XCTAssertEqual(values.notificationRetention.maxAge, 3 * 86_400)
     }
 }
+
+@MainActor
+final class NotificationSeenTests: XCTestCase {
+    private func inbox() -> NotificationInbox {
+        let inbox = NotificationInbox()
+        inbox.add(.init(appName: "a", appBundleIdentifier: "com.example.a", title: "1", subtitle: nil, body: nil, bannerID: "B1"))
+        inbox.add(.init(appName: "a", appBundleIdentifier: "com.example.a", title: "2", subtitle: nil, body: nil))
+        inbox.add(.init(appName: "b", appBundleIdentifier: "com.example.b", title: "3", subtitle: nil, body: nil))
+        return inbox
+    }
+
+    func testRemoveOnlyThatAppWithoutTouchingBanners() {
+        let inbox = inbox()
+        var dismissed = 0
+        inbox.onDismissNative = { _ in dismissed += 1; return true }
+        XCTAssertTrue(inbox.hasItems(from: "com.example.a"))
+        XCTAssertEqual(inbox.appWasSeen(bundleIdentifier: "com.example.a", behavior: .remove), 2)
+        XCTAssertEqual(inbox.items.map(\.title), ["3"])
+        XCTAssertEqual(dismissed, 0)
+        XCTAssertEqual(inbox.appWasSeen(bundleIdentifier: "com.example.zzz", behavior: .remove), 0)
+    }
+
+    func testMarkReadKeepsItemsButClearsBadgeCount() {
+        let inbox = inbox()
+        XCTAssertEqual(inbox.unreadCount, 3)
+        XCTAssertEqual(inbox.appWasSeen(bundleIdentifier: "com.example.a", behavior: .markRead), 2)
+        XCTAssertEqual(inbox.items.count, 3)
+        XCTAssertEqual(inbox.unreadCount, 1)
+        XCTAssertEqual(inbox.appWasSeen(bundleIdentifier: "com.example.a", behavior: .markRead), 0)
+        XCTAssertEqual(inbox.appWasSeen(bundleIdentifier: "com.example.b", behavior: .keep), 0)
+        XCTAssertEqual(inbox.unreadCount, 1)
+    }
+
+    func testDwellIgnoresQuickCommandTabPassThrough() {
+        let t0 = Date()
+        var dwell = AppFocusDwell()
+        dwell.activated("com.example.a", at: t0)
+        // ⌘Tab 으로 스쳐 지나감: 다른 앱이 앞에 있음
+        XCTAssertNil(dwell.settled(frontmost: "com.example.b", now: t0.addingTimeInterval(2)))
+        dwell.activated("com.example.a", at: t0)
+        XCTAssertNil(dwell.settled(frontmost: "com.example.a", now: t0.addingTimeInterval(0.5))) // 아직 짧음
+        XCTAssertEqual(dwell.settled(frontmost: "com.example.a", now: t0.addingTimeInterval(1.6)), "com.example.a")
+        XCTAssertNil(dwell.settled(frontmost: "com.example.a", now: t0.addingTimeInterval(3))) // 한 번만
+    }
+
+    func testSettingDefaultsToRemove() throws {
+        let values = try JSONDecoder().decode(IslandSettings.Values.self, from: Data(#"{"layoutVersion":3}"#.utf8))
+        XCTAssertEqual(values.seenBehavior, .remove)
+    }
+}

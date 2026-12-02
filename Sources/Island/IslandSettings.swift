@@ -38,6 +38,8 @@ public final class IslandSettings: ObservableObject {
         public var notificationKeepDays = 3
         /// 안 읽은 알림이 있으면 접힌 노치 옆에 개수 배지.
         public var showUnreadBadge = true
+        /// 알림을 보낸 앱을 직접 열어 확인하면 (기본: 그 앱 알림 지우기).
+        public var seenBehavior: NotificationSeenBehavior = .remove
         /// 새 스크린샷을 노치 날개에 썸네일로 표시하고 최근 몇 장을 '스크린샷' 탭에 모으기.
         public var screenshotsEnabled = true
         public var screenshotKeepCount = 6
@@ -75,6 +77,7 @@ public final class IslandSettings: ObservableObject {
             notificationKeepCount = try c.decodeIfPresent(Int.self, forKey: .notificationKeepCount) ?? d.notificationKeepCount
             notificationKeepDays = try c.decodeIfPresent(Int.self, forKey: .notificationKeepDays) ?? d.notificationKeepDays
             showUnreadBadge = try c.decodeIfPresent(Bool.self, forKey: .showUnreadBadge) ?? d.showUnreadBadge
+            seenBehavior = (try? c.decodeIfPresent(NotificationSeenBehavior.self, forKey: .seenBehavior)) ?? d.seenBehavior
             screenshotsEnabled = try c.decodeIfPresent(Bool.self, forKey: .screenshotsEnabled) ?? d.screenshotsEnabled
             screenshotKeepCount = try c.decodeIfPresent(Int.self, forKey: .screenshotKeepCount) ?? d.screenshotKeepCount
         }
