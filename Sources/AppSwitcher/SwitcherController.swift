@@ -5,9 +5,11 @@ import IsletCore
 
 /// 단축키 처리와 스위처 패널 표시.
 ///
-/// 흐름: 단축키(기본 ⌥Tab) → 창 목록 수집 → 수정키를 누르고 있는 동안 Tab/⇧Tab/방향키로 이동
-/// → 수정키를 떼면 선택한 창을 앞으로. 수정키 해제는 권한이 필요 없는 `CGEventSource.flagsState` 폴링으로 감지하고,
-/// 스위처가 열려 있는 동안에만 ⇧Tab·방향키·Esc·↩ 단축키를 임시로 등록한다.
+/// 흐름: 단축키(기본 ⌘Tab) → 창 목록 수집 → 수정키를 누르고 있는 동안 Tab/⇧Tab/방향키로 이동
+/// → 수정키를 떼면 선택한 창을 앞으로. 수정키 해제는 권한이 필요 없는 `CGEventSource.flagsState` 폴링으로 감지한다.
+/// - ⌘Tab: CGEventTap(CommandTabTap)으로 가로채고 조작 키도 탭에서 처리. 권한이 없으면 탭을 만들지 못하고
+///   macOS 기본 ⌘Tab 이 그대로 동작하며, 권한이 생기면 3초 안에 자동으로 다시 시도한다.
+/// - 직접 지정: Carbon 전역 단축키 + 스위처가 열려 있는 동안만 ⇧Tab·방향키·Esc·↩ 임시 단축키.
 @MainActor
 final class SwitcherController {
     private enum State { case idle, pending, shown }
@@ -21,6 +23,11 @@ final class SwitcherController {
     private var thumbnailTask: Task<Void, Never>?
     private var activeCombo: KeyCombo?
     private lazy var panel = makePanel()
+    private let commandTab = CommandTabTap()
+    private var tapRetryTimer: Timer?
+    /// ⌘Tab 을 눌렀지만 아직 스위처를 여는 중 (그 사이 들어온 Tab 을 '다음'으로 처리하기 위함).
+    private var beginRequested = false
+    private static let commandTabCombo = KeyCombo(keyCode: UInt32(kVK_Tab), carbonModifiers: UInt32(cmdKey))
 
     /// 빠르게 눌렀다 떼면 패널 없이 바로 직전 창으로 전환한다.
     private let showDelay: TimeInterval = 0.12
@@ -31,11 +38,25 @@ final class SwitcherController {
             self?.model.selection.index = index
             self?.commit()
         }
+        commandTab.isSwitcherActive = { [weak self] in
+            guard let self else { return false }
+            return self.state != .idle || self.beginRequested
+        }
+        // 탭 콜백은 빨리 돌려줘야(늦으면 시스템이 탭을 끔) 하므로, 창 목록 수집 같은 무거운 일은 다음 턴에 한다.
+        // 순서는 메인 큐 FIFO 로 유지된다.
+        commandTab.onAction = { [weak self] action in
+            if case .begin = action { self?.beginRequested = true }
+            DispatchQueue.main.async { self?.handleTap(action) }
+        }
     }
 
     func registerHotKey() {
         unregisterHotKey()
         store.registrationError = nil
+        if store.settings.trigger == .commandTab {
+            startCommandTab()
+            return
+        }
         guard let combo = store.settings.combo else { return }
         switch HotKeyCenter.shared.register(combo, handler: { [weak self] in self?.trigger() }) {
         case .success(let token): mainToken = token
@@ -48,16 +69,58 @@ final class SwitcherController {
         end()
         if let mainToken { HotKeyCenter.shared.unregister(mainToken) }
         mainToken = nil
+        commandTab.stop()
+        tapRetryTimer?.invalidate()
+        tapRetryTimer = nil
+        store.commandTabActive = false
+    }
+
+    // MARK: - ⌘Tab
+
+    private func startCommandTab() {
+        if Permission.accessibility.isGranted && commandTab.start() {
+            store.commandTabActive = true
+            store.registrationError = nil
+            tapRetryTimer?.invalidate()
+            tapRetryTimer = nil
+            return
+        }
+        store.commandTabActive = false
+        store.registrationError = "손쉬운 사용 권한이 없어 ⌘Tab 을 가로챌 수 없습니다. 지금은 macOS 기본 ⌘Tab 이 동작합니다. 권한을 켜면 자동으로 바뀝니다."
+        guard tapRetryTimer == nil else { return }
+        tapRetryTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.store.settings.trigger == .commandTab, !self.commandTab.isRunning else { return }
+                self.startCommandTab()
+            }
+        }
+    }
+
+    private func handleTap(_ action: CommandTabTap.Action) {
+        switch action {
+        case .begin(let reverse):
+            beginRequested = false
+            guard state == .idle else { return }
+            begin(combo: Self.commandTabCombo, temporaryHotKeys: false)
+            if reverse, state != .idle { model.selection.index = max(0, model.selection.count - 1) }
+        case .next: move { $0.next() }
+        case .previous: move { $0.previous() }
+        case .up: move { $0.up() }
+        case .down: move { $0.down() }
+        case .cancel: end()
+        case .commit: commit()
+        case .pass, .swallow: break
+        }
     }
 
     // MARK: - 흐름
 
     private func trigger() {
-        if state == .idle { begin() } else { move { $0.next() } }
+        guard let combo = store.settings.combo else { return }
+        if state == .idle { begin(combo: combo, temporaryHotKeys: true) } else { move { $0.next() } }
     }
 
-    private func begin() {
-        guard let combo = store.settings.combo else { return }
+    private func begin(combo: KeyCombo, temporaryHotKeys: Bool) {
         let items = WindowEnumerator.items()
         guard !items.isEmpty else { NSSound.beep(); return }
         activeCombo = combo
@@ -74,7 +137,7 @@ final class SwitcherController {
         model.selection = SwitcherSelection(count: items.count, columns: columns)
 
         state = .pending
-        registerTemporaryHotKeys(for: combo)
+        if temporaryHotKeys { registerTemporaryHotKeys(for: combo) }
         pollTimer = Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkModifiers() }
         }

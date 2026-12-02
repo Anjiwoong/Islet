@@ -1,4 +1,5 @@
 import XCTest
+import Carbon.HIToolbox
 @testable import AppSwitcher
 
 final class SwitcherItemBuilderTests: XCTestCase {
@@ -85,17 +86,79 @@ final class AppSwitcherStoreTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let store = AppSwitcherStore(defaults: defaults)
-        XCTAssertEqual(store.settings.combo?.displayString, "⌥⇥")
+        XCTAssertEqual(store.settings.trigger, .commandTab) // 기본: ⌘Tab
+        XCTAssertEqual(store.settings.combo?.displayString, "⌥⇥") // 직접 지정으로 바꿀 때의 기본값
         XCTAssertTrue(store.settings.showThumbnails)
 
         var changed = 0
         store.onComboChange = { changed += 1 }
         store.settings.showThumbnails = false
+        XCTAssertEqual(changed, 0)
+        store.settings.trigger = .custom
         store.settings.combo = nil
-        XCTAssertEqual(changed, 1)
+        XCTAssertEqual(changed, 2)
 
         let reloaded = AppSwitcherStore(defaults: defaults)
+        XCTAssertEqual(reloaded.settings.trigger, .custom)
         XCTAssertNil(reloaded.settings.combo)
         XCTAssertFalse(reloaded.settings.showThumbnails)
+    }
+
+    func testOldOptionTabSettingsMigrateToCommandTabOnce() {
+        let suite = "IsletTests.SwitcherMigration.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        // v1 형식: ⌥Tab, trigger·version 없음
+        let v1 = #"{"combo":{"keyCode":48,"carbonModifiers":2048},"showThumbnails":true}"#
+        defaults.set(Data(v1.utf8), forKey: "appSwitcher.settings")
+
+        let migrated = AppSwitcherStore(defaults: defaults)
+        XCTAssertEqual(migrated.settings.trigger, .commandTab)
+        XCTAssertEqual(migrated.settings.version, 2)
+
+        // 이후 사용자가 직접 지정으로 바꾸면 그대로 유지 (다시 마이그레이션하지 않음)
+        migrated.settings.trigger = .custom
+        XCTAssertEqual(AppSwitcherStore(defaults: defaults).settings.trigger, .custom)
+    }
+}
+
+final class CommandTabDecisionTests: XCTestCase {
+    typealias A = CommandTabTap.Action
+    func d(_ type: CGEventType, _ key: Int, _ flags: CGEventFlags, active: Bool) -> A {
+        CommandTabTap.decide(type: type, keyCode: key, flags: flags, switcherActive: active)
+    }
+
+    func testCommandTabOpensAndCycles() {
+        XCTAssertEqual(d(.keyDown, kVK_Tab, .maskCommand, active: false), .begin(reverse: false))
+        XCTAssertEqual(d(.keyDown, kVK_Tab, [.maskCommand, .maskShift], active: false), .begin(reverse: true))
+        XCTAssertEqual(d(.keyDown, kVK_Tab, .maskCommand, active: true), .next)
+        XCTAssertEqual(d(.keyDown, kVK_Tab, [.maskCommand, .maskShift], active: true), .previous)
+        XCTAssertEqual(d(.keyUp, kVK_Tab, .maskCommand, active: false), .swallow) // 시스템 전환기에 keyUp 도 안 보냄
+    }
+
+    func testNavigationKeysOnlyWhileActive() {
+        XCTAssertEqual(d(.keyDown, kVK_ANSI_Grave, .maskCommand, active: true), .previous)
+        XCTAssertEqual(d(.keyDown, kVK_LeftArrow, .maskCommand, active: true), .previous)
+        XCTAssertEqual(d(.keyDown, kVK_RightArrow, .maskCommand, active: true), .next)
+        XCTAssertEqual(d(.keyDown, kVK_UpArrow, .maskCommand, active: true), .up)
+        XCTAssertEqual(d(.keyDown, kVK_DownArrow, .maskCommand, active: true), .down)
+        XCTAssertEqual(d(.keyDown, kVK_Escape, .maskCommand, active: true), .cancel)
+        XCTAssertEqual(d(.keyDown, kVK_Return, .maskCommand, active: true), .commit)
+        // 스위처가 닫혀 있으면 ⌘` (같은 앱 창 전환), ⌘← 등은 그대로 앱으로
+        XCTAssertEqual(d(.keyDown, kVK_ANSI_Grave, .maskCommand, active: false), .pass)
+        XCTAssertEqual(d(.keyDown, kVK_LeftArrow, .maskCommand, active: false), .pass)
+        XCTAssertEqual(d(.keyUp, kVK_LeftArrow, .maskCommand, active: false), .pass)
+    }
+
+    func testOtherCommandShortcutsPassThrough() {
+        for key in [kVK_ANSI_Q, kVK_ANSI_W, kVK_ANSI_C, kVK_ANSI_V, kVK_Space] {
+            XCTAssertEqual(d(.keyDown, key, .maskCommand, active: false), .pass)
+            XCTAssertEqual(d(.keyDown, key, .maskCommand, active: true), .pass)
+        }
+        XCTAssertEqual(d(.keyDown, kVK_Tab, [], active: false), .pass)                           // 그냥 Tab
+        XCTAssertEqual(d(.keyDown, kVK_Tab, .maskAlternate, active: false), .pass)               // ⌥Tab
+        XCTAssertEqual(d(.keyDown, kVK_Tab, [.maskCommand, .maskAlternate], active: false), .pass) // ⌘⌥Tab
+        XCTAssertEqual(d(.keyDown, kVK_Tab, [.maskCommand, .maskControl], active: false), .pass)
+        XCTAssertEqual(d(.flagsChanged, kVK_Command, .maskCommand, active: true), .pass)
     }
 }
