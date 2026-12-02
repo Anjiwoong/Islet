@@ -7,6 +7,7 @@ import AppSwitcher
 import Uninstaller
 import KeepAwake
 import Island
+import KeyboardClean
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -18,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppSwitcherFeature(),
         UninstallerFeature(),
         KeepAwakeFeature(),
+        KeyboardCleanFeature(),
         IslandFeature(),
     ]
 
