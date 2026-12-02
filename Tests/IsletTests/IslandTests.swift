@@ -71,7 +71,8 @@ final class IslandGeometryTests: XCTestCase {
         XCTAssertEqual(idle.maxY, 982)
         XCTAssertEqual(idle.midX, 756, accuracy: 0.5)
         let active = notched.frame(for: .collapsed(hasActivity: true))
-        XCTAssertEqual(active.width, 185 + 72)
+        XCTAssertEqual(active.width, 185 + 2 * (32 + 4)) // 재생 중: 양옆 날개
+        XCTAssertEqual(active.midX, idle.midX, accuracy: 0.5)
         let expanded = notched.frame(for: .expanded)
         XCTAssertEqual(expanded.maxY, 982)
         XCTAssertEqual(expanded.height, 150 + 32) // 노치 아래로 내용
@@ -90,14 +91,21 @@ final class IslandGeometryTests: XCTestCase {
         XCTAssertEqual(g.frame(for: .expanded).height, 150)
     }
 
-    func testExternalScreenOverMenuBar() {
+    func testExternalScreenOverMenuBarLooksLikeNotch() {
         let g = IslandGeometry(screenFrame: CGRect(x: 0, y: 1080, width: 1920, height: 1080),
-                               notch: nil, menuBarHeight: 25, placement: .overMenuBar)
+                               notch: nil, menuBarHeight: 30, placement: .overMenuBar)
         XCTAssertTrue(g.attachedToTop)
         let f = g.frame(for: .collapsed(hasActivity: false))
-        XCTAssertEqual(f.maxY, 2160)
-        XCTAssertEqual(f.height, 23)
+        XCTAssertEqual(f.maxY, 2160)                 // 화면 맨 위에 붙음
+        XCTAssertEqual(f.height, 30)                 // 메뉴바 높이와 같음
+        XCTAssertEqual(f.width, IslandGeometry.virtualNotchWidth)
         XCTAssertEqual(f.midX, 960, accuracy: 0.5)
+        XCTAssertEqual(g.frame(for: .collapsed(hasActivity: true)).width, 190 + 2 * 34)
+        // 펼쳐도 위에 붙은 채 아래로 자란다
+        let e = g.frame(for: .expanded)
+        XCTAssertEqual(e.maxY, 2160)
+        XCTAssertEqual(e.height, 150 + 30)
+        XCTAssertEqual(e.midX, 960, accuracy: 0.5)
         // 메뉴바 자동 숨김(0)이어도 최소 높이
         let hidden = IslandGeometry(screenFrame: g.screenFrame, notch: nil, menuBarHeight: 0, placement: .overMenuBar)
         XCTAssertEqual(hidden.collapsedHeight, 24)
@@ -138,15 +146,15 @@ final class IslandSettingsTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let s = IslandSettings(defaults: defaults)
         XCTAssertTrue(s.isEnabled(screen: "A"))
-        XCTAssertEqual(s.values.placement, .belowMenuBar)
+        XCTAssertEqual(s.values.placement, .overMenuBar) // 기본: 노치처럼 맨 위
         XCTAssertTrue(s.values.hideInFullscreen)
         s.setEnabled(false, screen: "A")
-        s.values.placement = .overMenuBar
+        s.values.placement = .belowMenuBar
         s.setShows(false, .volume)
         let r = IslandSettings(defaults: defaults)
         XCTAssertFalse(r.isEnabled(screen: "A"))
         XCTAssertTrue(r.isEnabled(screen: "B"))
-        XCTAssertEqual(r.values.placement, .overMenuBar)
+        XCTAssertEqual(r.values.placement, .belowMenuBar)
         XCTAssertFalse(r.shows(.volume))
         XCTAssertTrue(r.shows(.bluetooth))
     }
@@ -188,5 +196,31 @@ final class MediaRemoteAdapterIntegrationTests: XCTestCase {
             let dict = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
             XCTAssertNotNil(MediaRemoteStreamParser.info(from: dict))
         }
+    }
+}
+
+final class IslandSettingsMigrationTests: XCTestCase {
+    @MainActor
+    func testOldSettingsWithoutVersionFallBackToNotchDefault() throws {
+        let suite = "IsletTests.IslandMigration.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        // v1 형식(layoutVersion 없음, 메뉴바 아래)
+        let old = #"{"disabledScreens":[],"placement":"belowMenuBar","hideInFullscreen":true,"expandOnHover":true,"showMusic":true,"mutedEvents":[]}"#
+        defaults.set(Data(old.utf8), forKey: "island.settings")
+        XCTAssertEqual(IslandSettings(defaults: defaults).values.placement, .overMenuBar)
+    }
+}
+
+final class NotchShapeTests: XCTestCase {
+    func testShapeTouchesTopEdgeFullWidthAndBottomIsInset() {
+        let rect = CGRect(x: 0, y: 0, width: 200, height: 32)
+        let path = NotchShape(flare: 6, bottomRadius: 10).path(in: rect)
+        XCTAssertEqual(path.boundingRect.minY, 0, accuracy: 0.01)
+        XCTAssertEqual(path.boundingRect.width, 200, accuracy: 0.01)
+        XCTAssertTrue(path.contains(CGPoint(x: 100, y: 1)))     // 윗변 가운데
+        XCTAssertTrue(path.contains(CGPoint(x: 100, y: 31)))    // 아랫변 가운데
+        XCTAssertFalse(path.contains(CGPoint(x: 7, y: 31.5)))   // 아래 모서리는 둥글게 깎임
+        XCTAssertFalse(path.contains(CGPoint(x: 2, y: 20)))     // 옆면은 flare 만큼 안쪽
     }
 }

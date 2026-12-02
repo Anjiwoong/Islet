@@ -28,9 +28,11 @@ struct IslandScreen {
     }
 
     func geometry(placement: IslandPlacement) -> IslandGeometry {
-        IslandGeometry(screenFrame: screen.frame, notch: notchSize,
-                       menuBarHeight: menuBarHeight > 0 ? menuBarHeight : NSStatusBar.system.thickness,
-                       placement: placement)
+        // "디스플레이마다 별도 Spaces" 를 끄면 주 화면에만 메뉴바가 있어 다른 화면은 높이가 0 으로 나온다.
+        // 그때는 주 메뉴바 높이를 쓴다.
+        let fallback = NSApp.mainMenu?.menuBarHeight ?? 0
+        let height = menuBarHeight > 0 ? menuBarHeight : (fallback > 0 ? fallback : NSStatusBar.system.thickness)
+        return IslandGeometry(screenFrame: screen.frame, notch: notchSize, menuBarHeight: height, placement: placement)
     }
 
     /// 이 화면에서 전체화면 앱이 앞에 있는지 (화면 전체 크기의 일반 레벨 창이 보이면 전체화면으로 본다).
@@ -129,7 +131,7 @@ final class IslandWindowController {
     }
 
     private func restoreMode() {
-        model.mode = .collapsed(hasActivity: model.music != nil)
+        model.mode = .collapsed(hasActivity: model.music?.isPlaying == true)
     }
 
     private func tapped() {

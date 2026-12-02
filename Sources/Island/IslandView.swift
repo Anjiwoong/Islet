@@ -57,8 +57,8 @@ struct IslandView: View {
     private var shape: AnyShape {
         let size = model.size
         if model.geometry.attachedToTop {
-            let r = min(size.height / 2, model.mode == .expanded ? 24 : 12)
-            return AnyShape(UnevenRoundedRectangle(bottomLeadingRadius: r, bottomTrailingRadius: r, style: .continuous))
+            let r = min(size.height / 2, model.mode == .expanded ? 24 : 10)
+            return AnyShape(NotchShape(flare: IslandGeometry.topFlare, bottomRadius: r))
         }
         return AnyShape(RoundedRectangle(cornerRadius: min(size.height / 2, 24), style: .continuous))
     }
@@ -74,19 +74,31 @@ struct IslandView: View {
 
     // MARK: 접힘
 
+    @ViewBuilder
     private var collapsed: some View {
-        HStack(spacing: 6) {
-            if let music = model.music {
-                artwork(size: max(14, model.geometry.collapsedHeight - 10), radius: 4)
-                if model.geometry.notch == nil {
-                    Text(music.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
+        if model.geometry.attachedToTop {
+            // 노치 모양: 가운데는 비워 두고(실제 노치 자리), 재생 중일 때만 양옆 날개에 앨범 아트·파형.
+            if case .collapsed(true) = model.mode, let music = model.music {
+                HStack(spacing: 0) {
+                    artwork(size: max(14, model.geometry.collapsedHeight - 12), radius: 4)
+                    Spacer(minLength: 0)
+                    EqualizerBars(isPlaying: music.isPlaying).frame(width: 14, height: 10)
                 }
-                Spacer(minLength: 0)
-                EqualizerBars(isPlaying: music.isPlaying).frame(width: 16, height: 12)
+                .padding(.horizontal, IslandGeometry.topFlare + 6)
+                .frame(maxHeight: .infinity)
             }
+        } else {
+            HStack(spacing: 6) {
+                if let music = model.music {
+                    artwork(size: max(14, model.geometry.collapsedHeight - 10), radius: 4)
+                    Text(music.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    EqualizerBars(isPlaying: music.isPlaying).frame(width: 16, height: 12)
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(maxHeight: .infinity)
         }
-        .padding(.horizontal, model.geometry.notch == nil ? 10 : 8)
-        .frame(maxHeight: .infinity)
     }
 
     // MARK: 알림
@@ -242,5 +254,33 @@ private struct EqualizerBars: View {
             }
             .frame(maxHeight: .infinity, alignment: .bottom)
         }
+    }
+}
+
+/// 진짜 노치 모양: 윗변은 화면 맨 위에 붙고, 위쪽 양끝은 바깥으로 살짝 퍼지는 곡선,
+/// 아래쪽 두 모서리는 둥글다. `flare` 만큼 양옆이 윗변에서 안쪽으로 들어간다.
+struct NotchShape: Shape {
+    var flare: CGFloat
+    var bottomRadius: CGFloat
+
+    var animatableData: CGFloat {
+        get { bottomRadius }
+        set { bottomRadius = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let f = min(flare, rect.width / 4, rect.height / 2)
+        let r = min(bottomRadius, (rect.width - 2 * f) / 2, rect.height - f)
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        p.addQuadCurve(to: CGPoint(x: rect.minX + f, y: rect.minY + f), control: CGPoint(x: rect.minX + f, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.minX + f, y: rect.maxY - r))
+        p.addQuadCurve(to: CGPoint(x: rect.minX + f + r, y: rect.maxY), control: CGPoint(x: rect.minX + f, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.maxX - f - r, y: rect.maxY))
+        p.addQuadCurve(to: CGPoint(x: rect.maxX - f, y: rect.maxY - r), control: CGPoint(x: rect.maxX - f, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.maxX - f, y: rect.minY + f))
+        p.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY), control: CGPoint(x: rect.maxX - f, y: rect.minY))
+        p.closeSubpath()
+        return p
     }
 }

@@ -7,7 +7,10 @@ public final class IslandSettings: ObservableObject {
     public struct Values: Codable, Equatable, Sendable {
         /// 끈 화면의 디스플레이 UUID.
         public var disabledScreens: Set<String> = []
-        public var placement: IslandPlacement = .belowMenuBar
+        public var placement: IslandPlacement = .overMenuBar
+        /// 저장 형식 버전. 필드가 바뀌면 예전 저장값은 디코딩에 실패해 기본값으로 돌아간다
+        /// (v2: 노치 없는 화면 기본 위치를 '메뉴바 아래' → '노치처럼 맨 위'로 변경).
+        public var layoutVersion = 2
         public var hideInFullscreen = true
         public var expandOnHover = true
         public var showMusic = true

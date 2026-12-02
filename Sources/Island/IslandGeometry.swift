@@ -10,7 +10,7 @@ public enum IslandPlacement: String, Codable, CaseIterable, Sendable {
     public var title: String {
         switch self {
         case .belowMenuBar: "메뉴바 아래"
-        case .overMenuBar: "메뉴바 위에 겹쳐서"
+        case .overMenuBar: "화면 맨 위에 노치처럼 (메뉴바에 겹침)"
         }
     }
 }
@@ -44,24 +44,33 @@ public struct IslandGeometry: Equatable, Sendable {
     static let gap: CGFloat = 6
     static let expandedSize = CGSize(width: 420, height: 150)
     static let notificationWidth: CGFloat = 340
-    /// 노치 양옆에 활동(앨범 아트·재생 표시)을 보여 줄 폭.
-    static let activityWing: CGFloat = 36
+    /// 노치 없는 화면에 그리는 "가상 노치"의 너비 (MacBook 노치와 비슷하게).
+    public static let virtualNotchWidth: CGFloat = 190
+    /// 노치 아래 모서리 바깥으로 살짝 퍼지는 곡선(진짜 노치의 위쪽 모서리 모양) 폭.
+    public static let topFlare: CGFloat = 6
 
-    /// 접힌 상태의 높이.
+    /// 재생 중일 때 노치 양옆으로 넓어지는 폭 (앨범 아트·파형 하나씩 들어갈 정도).
+    public var activityWing: CGFloat { collapsedHeight + 4 }
+
+    /// 접힌 상태의 높이: 노치 화면은 노치 높이, 메뉴바 겹침은 메뉴바 높이.
     public var collapsedHeight: CGFloat {
         if let notch { return notch.height }
-        if placement == .overMenuBar { return max(22, menuBarHeight > 0 ? menuBarHeight - 2 : 24) }
+        if placement == .overMenuBar { return menuBarHeight > 0 ? menuBarHeight : 24 }
         return 28
     }
 
     public func size(for mode: Mode) -> CGSize {
         switch mode {
         case .collapsed(let hasActivity):
-            if let notch { return CGSize(width: notch.width + (hasActivity ? Self.activityWing * 2 : 0), height: notch.height) }
+            if attachedToTop {
+                // 노치(또는 가상 노치)에 딱 맞추고, 재생 중일 때만 양옆으로 조금 넓힌다.
+                let base = notch?.width ?? Self.virtualNotchWidth
+                return CGSize(width: base + (hasActivity ? activityWing * 2 : 0), height: collapsedHeight)
+            }
             return CGSize(width: hasActivity ? 150 : 110, height: collapsedHeight)
         case .notification:
             let extra: CGFloat = attachedToTop ? collapsedHeight : 0
-            return CGSize(width: max(Self.notificationWidth, (notch?.width ?? 0) + 120), height: 44 + extra)
+            return CGSize(width: max(Self.notificationWidth, (notch?.width ?? Self.virtualNotchWidth) + 120), height: 44 + extra)
         case .expanded:
             let extra: CGFloat = attachedToTop ? collapsedHeight : 0
             return CGSize(width: Self.expandedSize.width, height: Self.expandedSize.height + extra)

@@ -35,7 +35,7 @@ public final class IslandFeature: IsletFeature {
             IsletEvents.post(IsletEvent(kind: .music, symbol: "music.note", title: info.title, detail: info.artist))
         }
         nowPlaying.$info
-            .map { $0 != nil }
+            .map { $0?.isPlaying == true }
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.manager.nowPlayingChanged() }
