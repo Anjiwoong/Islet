@@ -33,7 +33,9 @@ scripts/install.sh
 
 - 빌드 결과물은 Spotlight 가 색인하지 않는 `build.noindex/` 에 만들어지므로, Spotlight·Launchpad 에는 `/Applications/Islet.app` **하나만** 보입니다.
 - **권한(손쉬운 사용, 화면 기록, 입력 모니터링 등)은 반드시 `/Applications/Islet.app` 에 주세요.** 시스템 설정 목록에 예전 빌드 폴더의 Islet 이 남아 있으면 `−` 로 지우세요.
-- ad-hoc 서명이라 재설치(서명 변경) 후에는 목록에 켜져 있어도 권한이 동작하지 않을 수 있습니다. 그때는 목록에서 Islet 을 지우고 다시 추가하거나 `tccutil reset Accessibility com.islet.app` 후 다시 켜 주세요.
+- **서명:** 키체인에 Apple Development 인증서가 있으면 그것으로, 없으면 `scripts/signing-identity.sh` 가 처음 한 번 만드는 자체 서명 인증서 **Islet Local Signing**(전용 키체인 `~/Library/Keychains/islet-signing.keychain-db`, 비밀번호·승인 창 없음)으로 서명합니다. 서명 요구사항이 `identifier "com.islet.app" and certificate leaf = H"…"` 로 고정되므로 **다시 빌드·설치해도 손쉬운 사용 등 권한이 유지됩니다.** (`codesign -dr - /Applications/Islet.app` 으로 확인)
+- 예전 ad-hoc 서명 버전에서 넘어올 때는 한 번만 권한을 다시 켜야 합니다. 목록에 켜져 있는데도 안 되면 `tccutil reset Accessibility com.islet.app` 후 다시 켜 주세요.
+- 인증서를 지우면(전용 키체인 삭제) 새 인증서가 만들어지고 권한을 한 번 다시 줘야 합니다.
 
 설치 없이 번들만 만들 때는 `scripts/build-app.sh` (결과: `build.noindex/Islet.app`, 디버그는 `scripts/build-app.sh debug`).
 
@@ -189,7 +191,8 @@ MediaRemote 사용이 허용된 시스템 바이너리 `/usr/bin/perl` 이 어�
 ## 권한
 
 - **윈도우 정렬은 손쉬운 사용(Accessibility) 권한이 필요합니다.** 권한이 없으면 설정 창 윈도우 정렬 탭에 노란 안내와 **권한 요청** / **시스템 설정 열기** 버튼이 뜹니다. 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용에서 Islet 을 켜면 안내가 자동으로 사라집니다. 권한 없이 정렬 단축키를 누르면 권한 요청 대화상자가 뜹니다.
-  - ⚠️ `scripts/build-app.sh` 는 ad-hoc 서명이라 **다시 빌드할 때마다 서명이 바뀌어 기존 권한이 무효가 될 수 있습니다.** 목록에 Islet 이 켜져 있는데도 동작하지 않으면 목록에서 Islet 을 `−` 로 지우고 다시 추가하세요 (또는 `tccutil reset Accessibility com.islet.app`). `scripts/install.sh` 로 설치해 항상 `/Applications/Islet.app` 에서 실행하세요.
+  - 권한은 실시간으로 확인하므로 허용하면 재시작 없이 바로 동작합니다. 권한이 없을 때 단축키를 누르면 시스템 안내는 처음 한 번만 뜨고, 그 뒤로는 비프음만 나며 설정 창 해당 탭에 안내 배너가 보입니다.
+  - 고정 인증서로 서명하므로 재설치해도 권한이 유지됩니다 (위 '설치' 의 서명 항목 참고). `scripts/install.sh` 로 설치해 항상 `/Applications/Islet.app` 에서 실행하세요.
 - **앱 스위처**도 손쉬운 사용 권한을 씁니다 (없으면 보이는 창만 앱 단위로 전환). 썸네일은 **화면 및 시스템 오디오 녹음** 권한이 필요하며, 없으면 아이콘만 보입니다. 설정 창 앱 스위처 탭에 두 권한의 안내·요청 버튼이 있습니다. 화면 기록 권한은 켠 뒤 Islet 을 재시작해야 적용될 수 있습니다.
 - **앱 삭제**는 기본적으로 권한이 필요 없지만, 다른 앱의 `~/Library/Containers` 등을 읽거나 옮길 때 macOS 가 "다른 앱의 데이터에 접근" 확인을 띄울 수 있고, `/Applications` 의 앱이 root 소유(일부 App Store·설치 프로그램 앱)이면 휴지통 이동이 실패할 수 있습니다 (실패 메시지가 표시됩니다 — 그때는 Finder 에서 삭제). 시스템 설정 › 개인정보 보호 및 보안 › 앱 관리 권한을 요구할 수도 있습니다.
 - **키보드 청소 모드**는 키 입력을 가로채 막기 위해 **손쉬운 사용** 권한이 필요합니다 (활성 `CGEventTap`). 환경에 따라 **입력 모니터링** 권한을 추가로 요구할 수 있으니, 권한을 켰는데도 시작이 실패하면 시스템 설정 › 개인정보 보호 및 보안 › 입력 모니터링에서도 Islet 을 켜고 재시작하세요.
@@ -203,7 +206,8 @@ MediaRemote 사용이 허용된 시스템 바이너리 `/usr/bin/perl` 이 어�
 ```
 Package.swift
 Resources/Info.plist          # LSUIElement, com.islet.app, macOS 14, 자동화·블루투스 사용 설명
-scripts/build-app.sh          # SwiftPM 빌드 → 어댑터 빌드 → build.noindex/Islet.app 조립 → ad-hoc 서명
+scripts/build-app.sh          # SwiftPM 빌드 → 어댑터 빌드 → build.noindex/Islet.app 조립 → 고정 인증서로 서명
+scripts/signing-identity.sh   # 서명 인증서 선택 (Apple Development 또는 자체 서명 'Islet Local Signing' 생성)
 scripts/build-mediaremote-adapter.sh  # ThirdParty/mediaremote-adapter → build.noindex/MediaRemoteAdapter
 scripts/install.sh            # 빌드 → 실행 중인 Islet 종료 → /Applications 에 설치 → 실행
 ThirdParty/mediaremote-adapter/       # 지금 재생 중 정보 우회 (BSD-3, VENDORED.md 참고)

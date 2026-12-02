@@ -9,8 +9,10 @@ enum WindowManager {
 
     /// 맨 앞 앱의 포커스 창에 동작 적용 (단축키·메뉴).
     static func perform(_ action: WindowAction) {
-        guard Permission.accessibility.isGranted else {
-            Permission.accessibility.request()
+        // 권한은 매번 실시간 확인(AXIsProcessTrusted). 없으면 시스템 안내는 처음 한 번만, 그 뒤로는 비프음만
+        // (설정 창 '윈도우 정렬' 탭에 권한 배너가 있다).
+        guard PermissionPromptThrottle.shared.ensure(.accessibility) else {
+            NSSound.beep()
             return
         }
         guard let app = NSWorkspace.shared.frontmostApplication,

@@ -50,4 +50,5 @@ done
 
 open "$DEST"
 echo "설치 완료 및 실행: $DEST"
-echo "참고: ad-hoc 서명이라 다시 설치하면 손쉬운 사용 등 권한을 다시 켜야 할 수 있습니다 (시스템 설정에서 /Applications/Islet.app 기준)."
+codesign -dr - "$DEST" 2>&1 | sed -n 's/^designated => /서명 요구사항: /p'
+echo "참고: 고정 인증서로 서명하므로 재설치해도 권한이 유지됩니다. 권한은 /Applications/Islet.app 기준으로 주세요."
