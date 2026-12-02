@@ -184,6 +184,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         Snapshot.render(island.snapshotView(tab: .alerts), size: CGSize(width: 700, height: 200), name: "island-alerts", to: dir, titled: false)
         island.nowPlaying.setPreview(nil)
+        Snapshot.render(AppSwitcherFeature.snapshotView(), size: CGSize(width: 6 * 120 + 5 * 10 + 32, height: 152),
+                        name: "app-switcher", to: dir, titled: false)
         #endif
         for state in [StatusIconState.normal, .keepAwake, .keyboardClean] {
             let icon = Image(nsImage: StatusIcon.image(state)).resizable().frame(width: 72, height: 48)

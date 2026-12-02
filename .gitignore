@@ -4,3 +4,4 @@ build.noindex/
 .swiftpm/
 *.xcodeproj/xcuserdata/
 .DS_Store
+design/

@@ -84,3 +84,29 @@ struct AppSwitcherSettingsView: View {
         .padding(20)
     }
 }
+
+#if DEBUG
+extension AppSwitcherFeature {
+    /// 개발용 `--snapshot`: 실제 창 대신 시스템 앱 아이콘으로 채운 스위처 패널 (아이콘 모드).
+    public static func snapshotView() -> AnyView {
+        let apps: [(String, String, SwitcherCandidate.Kind)] = [
+            ("/System/Applications/Notes.app", "메모", .visible),
+            ("/System/Applications/Mail.app", "받은 편지함", .visible),
+            ("/System/Applications/Calendar.app", "캘린더", .visible),
+            ("/System/Applications/Music.app", "음악", .minimized),
+            ("/System/Library/CoreServices/Finder.app", "다운로드", .otherSpace),
+            ("/System/Applications/System Settings.app", "시스템 설정", .appOnly),
+        ]
+        let me = NSRunningApplication.current
+        let model = SwitcherModel()
+        model.showThumbnails = false
+        model.items = apps.enumerated().map { index, entry in
+            SwitcherItem(id: "snapshot-\(index)",
+                         candidate: SwitcherCandidate(pid: me.processIdentifier, windowID: nil, title: entry.1, kind: entry.2),
+                         app: me, icon: NSWorkspace.shared.icon(forFile: entry.0), axWindow: nil)
+        }
+        model.selection = SwitcherSelection(count: apps.count, columns: apps.count, initial: 1)
+        return AnyView(SwitcherView(model: model).environment(\.colorScheme, .dark))
+    }
+}
+#endif
