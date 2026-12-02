@@ -18,6 +18,14 @@ public enum Permission: String, CaseIterable, Sendable {
         }
     }
 
+    /// SF Symbol.
+    public var symbol: String {
+        switch self {
+        case .accessibility: "hand.raised"
+        case .screenRecording: "rectangle.dashed.badge.record"
+        }
+    }
+
     @MainActor
     public var isGranted: Bool {
         switch self {

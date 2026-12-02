@@ -7,7 +7,7 @@ import IsletCore
 @MainActor
 public final class IslandFeature: IsletFeature {
     public let id = "island"
-    public let title = "다이내믹 아일랜드"
+    public let title = "아일랜드"
     public let systemImage = "capsule"
 
     public let settings: IslandSettings
@@ -79,7 +79,6 @@ struct IslandSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("다이내믹 아일랜드").font(.title2.bold())
             Text("맥북 내장(노치) 화면 상단 가운데에 노치를 감싸는 아일랜드를 띄웁니다. 마우스를 올리거나 클릭하면 음악 컨트롤이 펼쳐집니다. 외장 모니터는 기본으로 꺼져 있으며 아래에서 화면별로 켤 수 있습니다.")
                 .foregroundStyle(.secondary)
 

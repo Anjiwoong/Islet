@@ -25,7 +25,6 @@ struct UninstallerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("앱 삭제").font(.title2.bold())
             Text("앱과 ~/Library 에 남는 관련 파일(설정·캐시·컨테이너 등)을 찾아 체크한 항목만 휴지통으로 옮깁니다. 영구 삭제하지 않습니다.")
                 .foregroundStyle(.secondary)
 

@@ -77,6 +77,8 @@ public final class GeneralFeature: NSObject, IsletFeature {
     public let systemImage = "gearshape"
 
     public let loginItem: LoginItemController
+    /// 권한 → 그 권한을 쓰는 기능 이름 (설정 '일반' 페이지의 권한 표). 앱이 채운다.
+    public var permissionUsage: [Permission: [String]] = [:]
 
     public init(loginItem: LoginItemController? = nil) {
         self.loginItem = loginItem ?? LoginItemController()
@@ -88,7 +90,7 @@ public final class GeneralFeature: NSObject, IsletFeature {
     }
 
     public func makeSettingsView() -> AnyView {
-        AnyView(GeneralSettingsView(loginItem: loginItem))
+        AnyView(GeneralSettingsView(loginItem: loginItem, permissionUsage: permissionUsage))
     }
 
     public func makeMenuItems() -> [NSMenuItem] {
@@ -107,12 +109,25 @@ public final class GeneralFeature: NSObject, IsletFeature {
 
 struct GeneralSettingsView: View {
     @ObservedObject var loginItem: LoginItemController
+    let permissionUsage: [Permission: [String]]
+    @ObservedObject private var permissions = PermissionMonitor.shared
     private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("일반").font(.title2.bold())
-            Form {
+        Form {
+            Section {
+                HStack(spacing: 14) {
+                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 52, height: 52)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Islet").font(.headline)
+                        Text("버전 \(version) · macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Text(Bundle.main.bundlePath).font(.caption2).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            Section {
                 Toggle("로그인 시 자동 실행", isOn: Binding(get: { loginItem.isEnabled }, set: { loginItem.setEnabled($0) }))
                 if loginItem.requiresApproval {
                     VStack(alignment: .leading, spacing: 6) {
@@ -130,14 +145,39 @@ struct GeneralSettingsView: View {
                     Text("지금 실행 중인 Islet 은 /Applications 밖에 있습니다. scripts/install.sh 로 설치한 /Applications/Islet.app 에서 설정하세요.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                LabeledContent("버전", value: (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "개발 빌드")
-                LabeledContent("위치", value: Bundle.main.bundlePath)
             }
-            .formStyle(.grouped)
-            Spacer()
+            Section("권한") {
+                ForEach(Permission.allCases, id: \.self) { permission in
+                    HStack(spacing: 10) {
+                        Image(systemName: permission.symbol).frame(width: 22).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(permission.title)
+                            Text((permissionUsage[permission] ?? []).joined(separator: " · "))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if permissions.isGranted(permission) {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).help("허용됨")
+                        } else {
+                            Button("허용…") {
+                                permission.request()
+                                permission.openSystemSettings()
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                    }
+                }
+            }
         }
-        .padding(20)
+        .formStyle(.grouped)
         .onAppear { loginItem.refresh() }
         .onReceive(timer) { _ in loginItem.refresh() }
+    }
+
+    private var version: String {
+        let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        guard let short else { return "개발 빌드" }
+        return build.map { "\(short) (\($0))" } ?? short
     }
 }

@@ -1,0 +1,114 @@
+import XCTest
+import Carbon.HIToolbox
+@testable import IsletCore
+@testable import Launcher
+@testable import InputSource
+@testable import KeepAwake
+
+/// 설정 창 '앱' 페이지(앱 중심 설정)의 저장·목록 로직.
+@MainActor
+final class AppsPageTests: XCTestCase {
+    private var defaults: UserDefaults!
+    private let suite = "IsletTests.Apps.\(UUID().uuidString)"
+    private let calc = "/System/Applications/Calculator.app"
+    private let korean = "com.apple.inputmethod.Korean.2SetKorean"
+    private let combo = KeyCombo(keyCode: UInt32(kVK_ANSI_C), carbonModifiers: UInt32(cmdKey | optionKey))
+
+    override func setUp() async throws { defaults = UserDefaults(suiteName: suite) }
+    override func tearDown() async throws { defaults.removePersistentDomain(forName: suite) }
+
+    func testSameAppPrefersBundleIDThenPath() {
+        XCTAssertTrue(AppBundle.sameApp(path: "/A.app", bundleIdentifier: "x", otherPath: "/B.app", otherBundleIdentifier: "x"))
+        XCTAssertFalse(AppBundle.sameApp(path: "/A.app", bundleIdentifier: "x", otherPath: "/A.app", otherBundleIdentifier: "y"))
+        XCTAssertTrue(AppBundle.sameApp(path: "/Applications/../Applications/A.app", bundleIdentifier: nil, otherPath: "/Applications/A.app", otherBundleIdentifier: "y"))
+    }
+
+    func testLauncherSetComboForAppCreatesAndRemovesBinding() {
+        let store = LauncherStore(defaults: defaults)
+        store.setCombo(combo, forAppPath: calc, bundleIdentifier: "com.apple.calculator", displayName: "계산기")
+        XCTAssertEqual(store.bindings.count, 1)
+        XCTAssertEqual(store.binding(forAppPath: "/elsewhere/Calc.app", bundleIdentifier: "com.apple.calculator")?.combo, combo)
+        // 같은 조합을 다른 앱에 주면 옮겨 간다.
+        store.setCombo(combo, forAppPath: "/Applications/Other.app", bundleIdentifier: "com.example.other", displayName: "Other")
+        XCTAssertNil(store.binding(forAppPath: calc, bundleIdentifier: "com.apple.calculator")?.combo)
+        // 지우면 바인딩도 없어진다.
+        store.setCombo(nil, forAppPath: "/Applications/Other.app", bundleIdentifier: "com.example.other", displayName: "Other")
+        XCTAssertNil(store.binding(forAppPath: "/Applications/Other.app", bundleIdentifier: "com.example.other"))
+        XCTAssertEqual(LauncherStore(defaults: defaults).bindings, store.bindings)
+    }
+
+    func testInputSourcePerAppRuleAndEnhancedOverride() {
+        let store = InputSourceStore(defaults: defaults)
+        store.setInputSource(korean, forAppPath: calc, bundleIdentifier: "com.apple.calculator", displayName: "계산기")
+        store.setEnhancedMode(true, forAppPath: calc, bundleIdentifier: "com.apple.calculator", displayName: "계산기")
+        XCTAssertEqual(store.rules.count, 1)
+        XCTAssertTrue(store.enhancedMode(bundleIdentifier: "com.apple.calculator", appPath: nil))
+        XCTAssertFalse(store.enhancedMode(bundleIdentifier: "com.example.none", appPath: nil)) // 전체 기본값(끔)
+        store.setInputSource(nil, forAppPath: calc, bundleIdentifier: "com.apple.calculator", displayName: "계산기")
+        XCTAssertEqual(store.rules.count, 1, "강화 모드 지정이 남아 있으면 규칙 유지")
+        store.setEnhancedMode(nil, forAppPath: calc, bundleIdentifier: "com.apple.calculator", displayName: "계산기")
+        XCTAssertTrue(store.rules.isEmpty, "아무것도 지정하지 않으면 규칙 삭제")
+    }
+
+    func testOldInputSourceRulesStillDecode() throws {
+        // enhancedMode 필드가 없던 예전 저장 형식.
+        let old = #"[{"id":"7F1B0C1E-1111-2222-3333-444455556666","appPath":"\#(calc)","bundleIdentifier":"com.apple.calculator","displayName":"계산기","inputSourceID":"\#(korean)"}]"#
+        defaults.set(Data(old.utf8), forKey: "inputSource.rules")
+        let store = InputSourceStore(defaults: defaults)
+        XCTAssertEqual(store.rules.count, 1)
+        XCTAssertEqual(store.inputSourceID(bundleIdentifier: "com.apple.calculator", appPath: nil), korean)
+        XCTAssertNil(store.rules[0].enhancedMode)
+    }
+
+    func testCatalogFilterSearchOnlyConfiguredAndOrder() {
+        let apps = [
+            InstalledApp(path: "/A/Safari.app", name: "Safari", bundleIdentifier: "com.apple.Safari"),
+            InstalledApp(path: "/A/계산기.app", name: "계산기", bundleIdentifier: "com.apple.calculator"),
+            InstalledApp(path: "/A/Xcode.app", name: "Xcode", bundleIdentifier: "com.apple.dt.Xcode"),
+        ]
+        let configured: (InstalledApp) -> Bool = { $0.name == "Xcode" }
+        // 이름순은 현재 언어 규칙(localizedStandardCompare)을 따르므로 라틴 이름끼리의 순서만 확인.
+        let byName = AppCatalog.filter(apps, query: "", onlyConfigured: false, isConfigured: configured, order: .name).map(\.name)
+        XCTAssertEqual(Set(byName), ["Safari", "Xcode", "계산기"])
+        XCTAssertLessThan(byName.firstIndex(of: "Safari")!, byName.firstIndex(of: "Xcode")!)
+        XCTAssertEqual(AppCatalog.filter(apps, query: "", onlyConfigured: false, isConfigured: configured, order: .configuredFirst).first?.name, "Xcode")
+        XCTAssertEqual(AppCatalog.filter(apps, query: "", onlyConfigured: true, isConfigured: configured, order: .name).map(\.name), ["Xcode"])
+        XCTAssertEqual(AppCatalog.filter(apps, query: "calcul", onlyConfigured: false, isConfigured: configured, order: .name).map(\.name), ["계산기"])
+        XCTAssertEqual(AppCatalog.filter(apps, query: "  saf ", onlyConfigured: false, isConfigured: configured, order: .name).map(\.name), ["Safari"])
+    }
+
+    func testCatalogScanFindsSystemApps() {
+        let apps = AppCatalog.scan(folders: [.init(url: URL(fileURLWithPath: "/System/Applications"), isSystem: true)])
+        XCTAssertTrue(apps.contains { $0.bundleIdentifier == "com.apple.calculator" && $0.isSystem })
+        XCTAssertTrue(apps.contains { $0.bundleIdentifier == "com.apple.ActivityMonitor" }, "Utilities 하위 폴더도 훑음")
+        XCTAssertEqual(Set(apps.compactMap(\.bundleIdentifier)).count, apps.compactMap(\.bundleIdentifier).count, "번들 ID 중복 없음")
+    }
+
+    func testInputShortLabelsAndKoreanEnglishPicks() {
+        let items = [
+            InputSourceItem(id: "com.apple.keylayout.US", name: "U.S.", isASCIICapable: true),
+            InputSourceItem(id: "com.apple.keylayout.ABC", name: "ABC", isASCIICapable: true),
+            InputSourceItem(id: korean, name: "2벌식", isASCIICapable: false),
+        ]
+        XCTAssertEqual(InputSourceCatalog.koreanID(in: items), korean)
+        XCTAssertEqual(InputSourceCatalog.englishID(in: items), "com.apple.keylayout.ABC")
+        XCTAssertEqual(InputSourceCatalog.shortLabel(id: korean, name: nil), "한")
+        XCTAssertEqual(InputSourceCatalog.shortLabel(id: "com.apple.keylayout.ABC", name: "ABC"), "A")
+    }
+
+    func testPermissionMonitorMissing() {
+        let monitor = PermissionMonitor(check: { $0 == .screenRecording })
+        XCTAssertEqual(monitor.missing([.accessibility, .screenRecording, .accessibility]), [.accessibility])
+        XCTAssertTrue(monitor.missing([]).isEmpty)
+    }
+
+    func testKeepAwakeRemainingFormat() {
+        XCTAssertEqual(KeepAwakeController.formatRemaining(5050), "1:24:10")
+        XCTAssertEqual(KeepAwakeController.formatRemaining(245), "4:05")
+        XCTAssertEqual(KeepAwakeController.formatRemaining(-3), "0:00")
+        let now = Date()
+        XCTAssertEqual(KeepAwakeController.headline(isActive: true, endDate: now.addingTimeInterval(60), now: now), "켜짐 · 1:00 남음")
+        XCTAssertEqual(KeepAwakeController.headline(isActive: true, endDate: nil, now: now), "켜짐 · 무기한")
+        XCTAssertEqual(KeepAwakeController.headline(isActive: false, endDate: nil, now: now), "꺼짐")
+    }
+}

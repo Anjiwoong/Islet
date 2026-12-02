@@ -71,28 +71,46 @@ struct KeepAwakeSettingsView: View {
     @ObservedObject var controller: KeepAwakeController
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("잠자기 방지").font(.title2.bold())
-            Text("켜져 있는 동안 화면과 Mac 이 유휴 상태로 잠들지 않습니다. 메뉴바 메뉴에서도 켜고 끌 수 있고, 켜져 있으면 메뉴바 아이콘이 컵 모양으로 바뀝니다.")
-                .foregroundStyle(.secondary)
-            HStack {
-                Image(systemName: controller.isActive ? "cup.and.saucer.fill" : "cup.and.saucer")
-                Text(controller.statusText)
-            }
-            .font(.headline)
-            HStack {
-                ForEach(KeepAwakeController.durations, id: \.title) { option in
-                    Button(option.title) { controller.activate(for: option.seconds) }
+        Form {
+            Section {
+                HStack(spacing: 14) {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(controller.isActive ? Color.orange.gradient : Color.gray.opacity(0.35).gradient)
+                        .frame(width: 44, height: 44)
+                        .overlay(Image(systemName: controller.isActive ? "cup.and.saucer.fill" : "cup.and.saucer")
+                            .font(.system(size: 21, weight: .semibold)).foregroundStyle(.white))
+                    VStack(alignment: .leading, spacing: 3) {
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            Text(KeepAwakeController.headline(isActive: controller.isActive, endDate: controller.endDate, now: context.date))
+                                .font(.headline).monospacedDigit()
+                        }
+                        Text(controller.isActive
+                             ? (controller.endDate.map { "\($0.formatted(date: .omitted, time: .shortened)) 에 자동으로 꺼집니다." } ?? "직접 끌 때까지 켜져 있습니다.")
+                             : "켜 두는 동안 화면과 Mac 이 유휴 상태로 잠들지 않습니다.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("", isOn: Binding(get: { controller.isActive },
+                                             set: { if $0 { controller.activate(for: nil) } else { controller.deactivate() } }))
+                        .toggleStyle(.switch).labelsHidden()
                 }
-                Button("끄기") { controller.deactivate() }
-                    .disabled(!controller.isActive)
+                .padding(.vertical, 4)
             }
-            Text("뚜껑을 닫거나 직접 잠자기를 선택하면 잠듭니다. Islet 을 종료하면 자동으로 꺼집니다.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            Spacer()
+            Section("시간") {
+                HStack {
+                    ForEach(KeepAwakeController.durations, id: \.title) { option in
+                        Button(option.title) { controller.activate(for: option.seconds) }
+                    }
+                    Spacer()
+                }
+                Text("메뉴바 패널과 아일랜드 도구 탭에서도 같은 시간으로 켤 수 있습니다. 켜져 있으면 메뉴바 아이콘이 채워진 캡슐로 바뀝니다.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                Text("뚜껑을 닫거나 직접 잠자기를 선택하면 잠듭니다. Islet 을 종료하면 자동으로 꺼집니다.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .formStyle(.grouped)
     }
 }

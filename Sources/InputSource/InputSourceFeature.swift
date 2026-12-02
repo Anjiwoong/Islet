@@ -7,8 +7,8 @@ import IsletCore
 @MainActor
 public final class InputSourceFeature: IsletFeature {
     public let id = "inputSource"
-    public let title = "입력기 자동 전환"
-    public let systemImage = "keyboard"
+    public let title = "입력기"
+    public let systemImage = "globe"
 
     public let store: InputSourceStore
     private let switcher = InputSourceSwitcher()
@@ -41,6 +41,6 @@ public final class InputSourceFeature: IsletFeature {
         // Islet 자신(설정 창, 강화 모드의 포커스 패널)은 무시.
         guard app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
         guard let targetID = store.inputSourceID(bundleIdentifier: app.bundleIdentifier, appPath: app.bundleURL?.path) else { return }
-        switcher.switchTo(targetID, enhanced: store.enhancedMode, for: app)
+        switcher.switchTo(targetID, enhanced: store.enhancedMode(bundleIdentifier: app.bundleIdentifier, appPath: app.bundleURL?.path), for: app)
     }
 }

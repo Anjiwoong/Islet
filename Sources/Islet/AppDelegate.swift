@@ -11,17 +11,26 @@ import KeyboardClean
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    /// 설정 창 사이드바 순서이기도 하다.
-    let features: [IsletFeature] = [
-        GeneralFeature(),
-        LauncherFeature(),
-        InputSourceFeature(),
+    let general = GeneralFeature()
+    let launcher = LauncherFeature()
+    let inputSource = InputSourceFeature()
+    let keepAwake = KeepAwakeFeature()
+    let keyboardClean = KeyboardCleanFeature()
+    let island = IslandFeature()
+    lazy var apps = AppsFeature(launcher: launcher.store, inputSource: inputSource.store)
+
+    /// 시작·종료 순서. 설정 창 사이드바 배치는 SettingsLayout 이 정한다.
+    lazy var features: [IsletFeature] = [
+        general,
+        apps,
+        launcher,
+        inputSource,
         WindowFeature(),
         AppSwitcherFeature(),
         UninstallerFeature(),
-        KeepAwakeFeature(),
-        KeyboardCleanFeature(),
-        IslandFeature(),
+        keepAwake,
+        keyboardClean,
+        island,
     ]
 
     private var statusItem: NSStatusItem!
@@ -31,8 +40,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 메뉴바 상주 앱이므로 창이 없어도 시스템이 자동 종료(automatic/sudden termination)하지 않게 한다.
         ProcessInfo.processInfo.disableAutomaticTermination("Islet 은 메뉴바에 상주하는 앱입니다")
         ProcessInfo.processInfo.disableSuddenTermination()
+        general.permissionUsage = Self.permissionUsage(features)
+        if let dir = Snapshot.directory {
+            renderSnapshots(to: dir)
+            NSApp.terminate(nil)
+            return
+        }
         setUpStatusItem()
         features.filter(\.isImplemented).forEach { $0.start() }
+        NotificationCenter.default.addObserver(forName: IsletSettingsNavigation.openPage, object: nil, queue: .main) { [weak self] note in
+            let page = note.userInfo?[IsletSettingsNavigation.pageKey] as? String
+            let appPath = note.userInfo?[IsletSettingsNavigation.appPathKey] as? String
+            MainActor.assumeIsolated { self?.showSettings(page: page, appPath: appPath) }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -68,6 +88,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func openSettings() {
         settingsWindow.show()
+    }
+
+    func showSettings(page: String?, appPath: String? = nil) {
+        if let appPath { apps.model.select(path: appPath) }
+        settingsWindow.show(page: appPath != nil ? apps.id : page)
+    }
+
+    private func renderSnapshots(to dir: URL) {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let router = SettingsRouter()
+        for page in ["general", "apps", "window", "keepAwake"] {
+            router.selection = page
+            if page == "apps" { apps.model.select(path: "/System/Applications/Calculator.app") }
+            Snapshot.render(SettingsRootView(features: features, router: router), size: CGSize(width: 880, height: 600),
+                            name: "settings-\(page)", to: dir)
+        }
+    }
+
+    /// 권한 → 그 권한이 필요한 기능 이름 (+ 선택적으로 쓰는 곳).
+    static func permissionUsage(_ features: [IsletFeature]) -> [Permission: [String]] {
+        var usage: [Permission: [String]] = [:]
+        for feature in features {
+            for permission in feature.requiredPermissions { usage[permission, default: []].append(feature.title) }
+        }
+        usage[.screenRecording, default: []].append("앱 스위처 창 미리보기 (선택)")
+        return usage
     }
 }
 

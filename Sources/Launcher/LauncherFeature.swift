@@ -7,6 +7,8 @@ public final class LauncherFeature: IsletFeature {
     public let id = "launcher"
     public let title = "앱 단축키"
     public let systemImage = "command"
+    /// 앱별 단축키는 설정 창 '앱' 페이지에서 편집한다.
+    public var showsInSettings: Bool { false }
 
     public let store: LauncherStore
     private var tokens: [HotKeyCenter.Token] = []

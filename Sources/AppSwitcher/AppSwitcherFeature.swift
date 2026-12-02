@@ -8,6 +8,7 @@ public final class AppSwitcherFeature: IsletFeature {
     public let id = "appSwitcher"
     public let title = "앱 스위처"
     public let systemImage = "square.stack.3d.up"
+    public var requiredPermissions: [Permission] { [.accessibility] }
 
     public let store: AppSwitcherStore
     private lazy var controller = SwitcherController(store: store)
@@ -43,11 +44,9 @@ struct AppSwitcherSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("앱 스위처").font(.title2.bold())
             Text("⌘ 를 누른 채 Tab 으로 창을 고르고, ⌘ 를 떼면 그 창으로 전환합니다 (직접 지정한 단축키를 쓰면 그 수정키 기준).")
                 .foregroundStyle(.secondary)
 
-            PermissionNotice(.accessibility, reason: "⌘Tab 을 가로채고, 창 목록(최소화된 창 포함)을 읽고 특정 창을 앞으로 가져오려면")
 
             Form {
                 Picker("단축키", selection: $store.settings.trigger) {

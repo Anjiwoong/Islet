@@ -22,6 +22,38 @@ public enum InputSourceCatalog {
         return string(src, kTISPropertyInputSourceID)
     }
 
+    /// '한'으로 쓸 입력기: 켜 둔 한국어 입력기 중 첫 번째 (없으면 nil).
+    public static func koreanID(in items: [InputSourceItem]) -> String? {
+        items.first { !$0.isASCIICapable && $0.id.localizedCaseInsensitiveContains("korean") }?.id
+    }
+
+    /// '영'으로 쓸 입력기: ABC → U.S. → 첫 ASCII 입력기 순.
+    public static func englishID(in items: [InputSourceItem]) -> String? {
+        let ascii = items.filter(\.isASCIICapable)
+        return (ascii.first { $0.id == "com.apple.keylayout.ABC" }
+            ?? ascii.first { $0.id == "com.apple.keylayout.US" }
+            ?? ascii.first)?.id
+    }
+
+    /// 짧은 표시 ("한", "A", 그 밖에는 이름 첫 글자).
+    public static func shortLabel(id: String, name: String?) -> String {
+        if id.localizedCaseInsensitiveContains("korean") { return "한" }
+        if id.hasPrefix("com.apple.keylayout.") { return "A" }
+        if id.localizedCaseInsensitiveContains("japanese") { return "あ" }
+        return String((name ?? id).prefix(1))
+    }
+
+    /// 한국어 ↔ 영어(ABC) 전환. 현재 입력기가 한국어가 아니면 한국어로, 한국어면 영어로.
+    @discardableResult
+    public static func toggleKoreanEnglish() -> Bool {
+        let items = available()
+        let current = currentID()
+        let isKorean = current.map { $0.localizedCaseInsensitiveContains("korean") } ?? false
+        guard let target = isKorean ? englishID(in: items) : (koreanID(in: items) ?? englishID(in: items)),
+              let src = source(id: target) else { return false }
+        return select(src)
+    }
+
     /// 현재 키보드 레이아웃으로 쓸 수 있는 ASCII 입력 소스 (보통 ABC).
     static func asciiCapableLayout() -> TISInputSource? {
         TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue()

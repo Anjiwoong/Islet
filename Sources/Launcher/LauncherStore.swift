@@ -43,6 +43,30 @@ public final class LauncherStore: ObservableObject {
         commit()
     }
 
+    // MARK: 앱 중심 편집 (설정 창 '앱' 페이지)
+
+    /// 이 앱에 지정된 바인딩 (번들 ID 우선, 없으면 경로로 비교).
+    public func binding(forAppPath path: String, bundleIdentifier: String?) -> LauncherBinding? {
+        bindings.first { AppBundle.sameApp(path: path, bundleIdentifier: bundleIdentifier,
+                                           otherPath: $0.appPath, otherBundleIdentifier: $0.bundleIdentifier) }
+    }
+
+    /// 앱의 실행 단축키를 지정한다. 바인딩이 없으면 만들고, nil 로 지우면 바인딩도 없앤다.
+    public func setCombo(_ combo: KeyCombo?, forAppPath path: String, bundleIdentifier: String?, displayName: String) {
+        if let existing = binding(forAppPath: path, bundleIdentifier: bundleIdentifier) {
+            if combo == nil {
+                remove(id: existing.id)
+            } else {
+                setCombo(combo, for: existing.id)
+            }
+            return
+        }
+        guard let combo else { return }
+        let binding = LauncherBinding(appPath: path, bundleIdentifier: bundleIdentifier, displayName: displayName)
+        bindings.append(binding)
+        setCombo(combo, for: binding.id)
+    }
+
     private func commit() {
         storage.save(bindings)
         onChange?(bindings)

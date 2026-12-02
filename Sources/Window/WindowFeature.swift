@@ -8,6 +8,7 @@ public final class WindowFeature: NSObject, IsletFeature {
     public let id = "window"
     public let title = "윈도우 정렬"
     public let systemImage = "rectangle.split.2x1"
+    public var requiredPermissions: [Permission] { [.accessibility] }
 
     public let store: WindowShortcutStore
     private var tokens: [HotKeyCenter.Token] = []
@@ -91,11 +92,9 @@ struct WindowSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("윈도우 정렬").font(.title2.bold())
-            Text("단축키·메뉴바 메뉴·드래그로 맨 앞 창을 정렬합니다. 기본 단축키는 Magnet 과 같습니다.")
+            Text("단축키·드래그로 맨 앞 창을 정렬합니다. 기본 단축키는 Magnet 과 같습니다.")
                 .foregroundStyle(.secondary)
 
-            PermissionNotice(.accessibility, reason: "다른 앱의 창을 움직이려면")
 
             Form {
                 Section {

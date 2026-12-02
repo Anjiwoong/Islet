@@ -8,6 +8,7 @@ public final class KeyboardCleanFeature: NSObject, IsletFeature, ObservableObjec
     public let id = "keyboardClean"
     public let title = "키보드 청소"
     public let systemImage = "keyboard"
+    public var requiredPermissions: [Permission] { [.accessibility] }
 
     public let settings: KeyboardCleanSettings
     @Published public private(set) var isActive = false
@@ -110,11 +111,9 @@ struct KeyboardCleanSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("키보드 청소").font(.title2.bold())
             Text("키보드를 닦는 동안 모든 키 입력(일반·수정키·미디어·밝기 키)을 막습니다. 마우스·트랙패드는 그대로 쓸 수 있어 화면의 '해제' 버튼으로 언제든 끝낼 수 있고, 정한 시간이 지나면 자동으로 해제됩니다.")
                 .foregroundStyle(.secondary)
 
-            PermissionNotice(.accessibility, reason: "키 입력을 가로채 막으려면(CGEventTap)")
 
             Form {
                 Stepper(value: $settings.durationSeconds, in: KeyboardCleanSettings.durationRange, step: 10) {

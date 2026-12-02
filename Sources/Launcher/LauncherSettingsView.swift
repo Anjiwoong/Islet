@@ -6,7 +6,6 @@ struct LauncherSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("앱 단축키").font(.title2.bold())
             Text("단축키를 누르면 앱을 실행하거나 앞으로 가져옵니다. 이미 앞에 있으면 숨깁니다.")
                 .foregroundStyle(.secondary)
 

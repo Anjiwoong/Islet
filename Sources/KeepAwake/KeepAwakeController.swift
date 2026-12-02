@@ -69,6 +69,26 @@ public final class KeepAwakeController: ObservableObject {
     /// 테스트·디버그용: 현재 잡고 있는 assertion ID (0 = 없음).
     var currentAssertionID: IOPMAssertionID { assertionID }
 
+    /// 남은 시간 "1:24:10" / "4:05" (끝났으면 "0:00").
+    public static func formatRemaining(_ seconds: TimeInterval) -> String {
+        let total = max(0, Int(seconds.rounded(.up)))
+        let h = total / 3600, m = (total % 3600) / 60, s = total % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
+
+    /// 남은 시간 (켜져 있고 끝 시각이 있을 때만).
+    public func remaining(at date: Date) -> TimeInterval? {
+        guard isActive, let endDate else { return nil }
+        return max(0, endDate.timeIntervalSince(date))
+    }
+
+    /// 설정·패널 제목줄: "켜짐 · 1:24:10 남음" / "켜짐 · 무기한" / "꺼짐".
+    public static func headline(isActive: Bool, endDate: Date?, now: Date) -> String {
+        guard isActive else { return "꺼짐" }
+        guard let endDate else { return "켜짐 · 무기한" }
+        return "켜짐 · \(formatRemaining(endDate.timeIntervalSince(now))) 남음"
+    }
+
     /// "14:30 까지" 같은 상태 문구.
     public var statusText: String {
         guard isActive else { return "꺼짐" }
