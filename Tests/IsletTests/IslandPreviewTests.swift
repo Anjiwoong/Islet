@@ -7,7 +7,7 @@ final class IslandPreviewTests: XCTestCase {
     func testChoicesFollowEnabledTabs() {
         XCTAssertEqual(IslandPreviewState.choices(tabs: [.music, .tools, .shelf, .alerts]),
                        [.collapsed, .notification, .tab(.music), .tab(.tools), .tab(.shelf), .tab(.alerts)])
-        XCTAssertEqual(IslandPreviewState.choices(tabs: [.tools]).map(\.title), ["접힘", "알림", "도구"])
+        XCTAssertEqual(IslandPreviewState.choices(tabs: [.tools]).map(\.title), ["접힘", "이벤트", "도구"])
     }
 
     func testResolvedFallsBackWhenTabTurnedOff() {

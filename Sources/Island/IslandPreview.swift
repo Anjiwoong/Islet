@@ -10,7 +10,7 @@ public enum IslandPreviewState: Hashable, Sendable {
     public var title: String {
         switch self {
         case .collapsed: "접힘"
-        case .notification: "알림"
+        case .notification: "이벤트"
         case .tab(let tab): tab.title
         }
     }

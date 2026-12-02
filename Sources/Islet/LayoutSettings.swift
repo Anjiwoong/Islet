@@ -36,7 +36,7 @@ struct NotchLayoutView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text("노치에 마우스를 올리면 펼쳐지는 아일랜드의 탭과 '도구' 탭 타일을 고릅니다. 끌어서 순서를 바꿀 수 있고, 바꾸면 바로 반영됩니다.")
+                Text("노치에 마우스를 올리면 펼쳐지는 아일랜드 둘레의 화면 버튼과 '도구' 화면의 타일을 고릅니다. 끌어서 순서를 바꿀 수 있고, 바꾸면 바로 반영됩니다.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
