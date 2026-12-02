@@ -145,15 +145,22 @@ final class IslandSettingsTests: XCTestCase {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let s = IslandSettings(defaults: defaults)
-        XCTAssertTrue(s.isEnabled(screen: "A"))
+        XCTAssertFalse(s.isEnabled(screen: "A", hasNotch: false)) // 외장 모니터는 기본 끔
+        XCTAssertTrue(s.isEnabled(screen: "N", hasNotch: true))   // 노치 화면은 기본 켬
+        XCTAssertFalse(s.values.eventsOnMainScreenWithoutNotch)
         XCTAssertEqual(s.values.placement, .overMenuBar) // 기본: 노치처럼 맨 위
         XCTAssertTrue(s.values.hideInFullscreen)
-        s.setEnabled(false, screen: "A")
+        s.setEnabled(true, screen: "A", hasNotch: false)
+        s.setEnabled(false, screen: "N", hasNotch: true)
         s.values.placement = .belowMenuBar
         s.setShows(false, .volume)
         let r = IslandSettings(defaults: defaults)
-        XCTAssertFalse(r.isEnabled(screen: "A"))
-        XCTAssertTrue(r.isEnabled(screen: "B"))
+        XCTAssertTrue(r.isEnabled(screen: "A", hasNotch: false))
+        XCTAssertFalse(r.isEnabled(screen: "N", hasNotch: true))
+        XCTAssertFalse(r.isEnabled(screen: "B", hasNotch: false))
+        // 기본값으로 되돌리면 기록이 지워진다
+        r.setEnabled(false, screen: "A", hasNotch: false)
+        XCTAssertNil(r.values.screenOverrides["A"])
         XCTAssertEqual(r.values.placement, .belowMenuBar)
         XCTAssertFalse(r.shows(.volume))
         XCTAssertTrue(r.shows(.bluetooth))
@@ -222,5 +229,40 @@ final class NotchShapeTests: XCTestCase {
         XCTAssertTrue(path.contains(CGPoint(x: 100, y: 31)))    // 아랫변 가운데
         XCTAssertFalse(path.contains(CGPoint(x: 7, y: 31.5)))   // 아래 모서리는 둥글게 깎임
         XCTAssertFalse(path.contains(CGPoint(x: 2, y: 20)))     // 옆면은 flare 만큼 안쪽
+    }
+}
+
+final class IslandScreenSelectionTests: XCTestCase {
+    func testV2SettingsWithExternalScreensEnabledAreResetOnce() throws {
+        let suite = "IsletTests.IslandV3.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        // v2: 꺼 둔 화면 목록 방식 → 외장 모니터가 켜져 있던 상태
+        let v2 = #"{"disabledScreens":[],"placement":"overMenuBar","layoutVersion":2,"hideInFullscreen":false,"expandOnHover":true,"showMusic":true,"mutedEvents":[]}"#
+        defaults.set(Data(v2.utf8), forKey: "island.settings")
+        let s = MainActor.assumeIsolated { IslandSettings(defaults: defaults) }
+        MainActor.assumeIsolated {
+            XCTAssertFalse(s.isEnabled(screen: "EXT", hasNotch: false))
+            XCTAssertTrue(s.values.hideInFullscreen) // 기본값으로 초기화됨
+            XCTAssertEqual(s.values.layoutVersion, 3)
+        }
+    }
+
+    func testPlanShowsOnlyNotchScreenByDefault() {
+        let screens: [IslandScreenPlan.Screen] = [.init(id: "QHD", hasNotch: false), .init(id: "BUILTIN", hasNotch: true), .init(id: "4K", hasNotch: false)]
+        let plan = IslandScreenPlan.make(screens: screens, isEnabled: { $0.hasNotch }, eventsFallback: true)
+        XCTAssertEqual(plan, IslandScreenPlan(screenIDs: ["BUILTIN"], eventsOnlyID: nil))
+    }
+
+    func testClamshellWithoutNotchShowsNothingUnlessFallbackOn() {
+        let screens: [IslandScreenPlan.Screen] = [.init(id: "QHD", hasNotch: false), .init(id: "4K", hasNotch: false)]
+        XCTAssertEqual(IslandScreenPlan.make(screens: screens, isEnabled: { $0.hasNotch }, eventsFallback: false),
+                       IslandScreenPlan(screenIDs: [], eventsOnlyID: nil))
+        // 옵션을 켜면 주 모니터(첫 화면)에 이벤트 전용
+        XCTAssertEqual(IslandScreenPlan.make(screens: screens, isEnabled: { $0.hasNotch }, eventsFallback: true),
+                       IslandScreenPlan(screenIDs: ["QHD"], eventsOnlyID: "QHD"))
+        // 사용자가 외장 모니터를 직접 켰으면 그대로 표시 (이벤트 전용 아님)
+        XCTAssertEqual(IslandScreenPlan.make(screens: screens, isEnabled: { $0.id == "4K" }, eventsFallback: true),
+                       IslandScreenPlan(screenIDs: ["4K"], eventsOnlyID: nil))
     }
 }

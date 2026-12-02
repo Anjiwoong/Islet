@@ -80,17 +80,22 @@ struct IslandSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("다이내믹 아일랜드").font(.title2.bold())
-            Text("화면 상단 가운데에 작은 알약을 띄웁니다. 노치가 없는 외장 모니터에도 표시되며, 마우스를 올리거나 클릭하면 음악 컨트롤이 펼쳐집니다.")
+            Text("맥북 내장(노치) 화면 상단 가운데에 노치를 감싸는 아일랜드를 띄웁니다. 마우스를 올리거나 클릭하면 음악 컨트롤이 펼쳐집니다. 외장 모니터는 기본으로 꺼져 있으며 아래에서 화면별로 켤 수 있습니다.")
                 .foregroundStyle(.secondary)
 
             Form {
                 Section("화면") {
                     ForEach(screens, id: \.id) { screen in
-                        Toggle(isOn: Binding(get: { settings.isEnabled(screen: screen.id) },
-                                             set: { settings.setEnabled($0, screen: screen.id) })) {
+                        Toggle(isOn: Binding(get: { settings.isEnabled(screen: screen.id, hasNotch: screen.hasNotch) },
+                                             set: { settings.setEnabled($0, screen: screen.id, hasNotch: screen.hasNotch) })) {
                             Label(screen.name, systemImage: screen.hasNotch ? "laptopcomputer" : "display")
                             Text(screen.hasNotch ? "노치 화면" : "노치 없음").font(.caption).foregroundStyle(.secondary)
                         }
+                    }
+                    Toggle(isOn: $settings.values.eventsOnMainScreenWithoutNotch) {
+                        Text("노치 화면이 없을 때 이벤트만 주 모니터에 잠깐 표시")
+                        Text("뚜껑을 닫고 외장 모니터만 쓸 때 볼륨·입력기 등 이벤트를 주 모니터 상단에 2초 정도 띄웁니다.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                     Picker("노치 없는 화면에서 위치", selection: $settings.values.placement) {
                         ForEach(IslandPlacement.allCases, id: \.self) { Text($0.title).tag($0) }

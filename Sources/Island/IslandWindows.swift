@@ -94,9 +94,19 @@ final class IslandWindowController {
         layout()
     }
 
+    /// 이벤트 전용(노치 화면이 없을 때 주 모니터): 평소엔 숨겨 두고 이벤트가 있을 때만 잠깐 보인다.
+    var eventsOnly = false {
+        didSet { if eventsOnly != oldValue { applyVisibility() } }
+    }
+
     func setVisible(_ visible: Bool) {
         hiddenForFullscreen = !visible
-        if visible { panel.orderFrontRegardless() } else { panel.orderOut(nil) }
+        applyVisibility()
+    }
+
+    private func applyVisibility() {
+        let show = !hiddenForFullscreen && (!eventsOnly || model.mode == .notification)
+        if show { panel.orderFrontRegardless() } else { panel.orderOut(nil) }
     }
 
     func close() { panel.orderOut(nil) }
@@ -119,11 +129,16 @@ final class IslandWindowController {
         guard !isExpanded, !hiddenForFullscreen else { return }
         model.event = event
         model.mode = .notification
+        applyVisibility()
     }
 
     func endNotification() {
         guard model.mode == .notification else { return }
         restoreMode()
+        if eventsOnly {
+            // 접히는 애니메이션이 끝난 뒤 숨긴다.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.applyVisibility() }
+        }
     }
 
     func refreshCollapsed() {
@@ -196,7 +211,12 @@ final class IslandManager {
 
     /// 설정·화면 구성이 바뀌면 창을 다시 맞춘다.
     func rebuild() {
-        let screens = IslandScreen.all().filter { settings.isEnabled(screen: $0.id) }
+        let all = IslandScreen.all()
+        let plan = IslandScreenPlan.make(
+            screens: all.map { .init(id: $0.id, hasNotch: $0.notchSize != nil) },
+            isEnabled: { settings.isEnabled(screen: $0.id, hasNotch: $0.hasNotch) },
+            eventsFallback: settings.values.eventsOnMainScreenWithoutNotch)
+        let screens = all.filter { plan.screenIDs.contains($0.id) }
         let ids = Set(screens.map(\.id))
         for (id, controller) in controllers where !ids.contains(id) {
             controller.close()
@@ -210,6 +230,7 @@ final class IslandManager {
                 controllers[screen.id] = IslandWindowController(screen: screen, placement: settings.values.placement, nowPlaying: nowPlaying)
             }
             controllers[screen.id]?.model.showMusic = settings.values.showMusic
+            controllers[screen.id]?.eventsOnly = plan.eventsOnlyID == screen.id
             controllers[screen.id]?.refreshCollapsed()
         }
         updateFullscreen()
@@ -250,7 +271,7 @@ final class IslandManager {
 
     private func mouseEvent(_ event: NSEvent) {
         let point = NSEvent.mouseLocation
-        for controller in controllers.values {
+        for controller in controllers.values where !controller.eventsOnly {
             let inside = controller.shapeFrame.insetBy(dx: -4, dy: -4).contains(point)
             switch event.type {
             case .leftMouseDown:
@@ -280,5 +301,27 @@ final class IslandManager {
         }
         hoverWork[id] = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: work)
+    }
+}
+
+/// 어느 화면에 아일랜드를 띄울지 (순수 로직 — 테스트 대상).
+struct IslandScreenPlan: Equatable {
+    struct Screen: Equatable {
+        let id: String
+        let hasNotch: Bool
+    }
+
+    /// 아일랜드 창을 만들 화면들.
+    var screenIDs: [String]
+    /// 이벤트 전용으로 쓰는 화면 (노치 화면이 없을 때 주 모니터).
+    var eventsOnlyID: String?
+
+    /// - Parameter screens: NSScreen.screens 순서 (첫 번째가 메뉴바가 있는 주 화면).
+    static func make(screens: [Screen], isEnabled: (Screen) -> Bool, eventsFallback: Bool) -> IslandScreenPlan {
+        let enabled = screens.filter(isEnabled).map(\.id)
+        if enabled.isEmpty, eventsFallback, !screens.contains(where: \.hasNotch), let main = screens.first {
+            return IslandScreenPlan(screenIDs: [main.id], eventsOnlyID: main.id)
+        }
+        return IslandScreenPlan(screenIDs: enabled, eventsOnlyID: nil)
     }
 }
