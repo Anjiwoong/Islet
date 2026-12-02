@@ -23,16 +23,19 @@
 
 Xcode(또는 Command Line Tools)의 Swift 5.10 이상이 필요합니다.
 
+### 설치 (이것 한 번이면 됩니다)
+
 ```sh
-# 1) 앱 번들 만들기 → build/Islet.app
-scripts/build-app.sh            # 릴리스 빌드 (디버그는: scripts/build-app.sh debug)
-
-# 2) 실행
-open build/Islet.app
-
-# (선택) /Applications 에 설치
-cp -R build/Islet.app /Applications/
+scripts/install.sh
 ```
+
+빌드 → 실행 중인 Islet 종료 → `/Applications/Islet.app` 으로 복사(덮어쓰기) → 실행까지 한 번에 합니다. 코드를 고친 뒤에도 같은 명령을 다시 실행하면 됩니다.
+
+- 빌드 결과물은 Spotlight 가 색인하지 않는 `build.noindex/` 에 만들어지므로, Spotlight·Launchpad 에는 `/Applications/Islet.app` **하나만** 보입니다.
+- **권한(손쉬운 사용, 화면 기록, 입력 모니터링 등)은 반드시 `/Applications/Islet.app` 에 주세요.** 시스템 설정 목록에 예전 빌드 폴더의 Islet 이 남아 있으면 `−` 로 지우세요.
+- ad-hoc 서명이라 재설치(서명 변경) 후에는 목록에 켜져 있어도 권한이 동작하지 않을 수 있습니다. 그때는 목록에서 Islet 을 지우고 다시 추가하거나 `tccutil reset Accessibility com.islet.app` 후 다시 켜 주세요.
+
+설치 없이 번들만 만들 때는 `scripts/build-app.sh` (결과: `build.noindex/Islet.app`, 디버그는 `scripts/build-app.sh debug`).
 
 개발 중 빠르게 확인할 때:
 
@@ -46,11 +49,11 @@ Xcode 로 작업하려면 `open Package.swift` 후 `Islet` 스킴을 실행하�
 커맨드라인 xcodebuild 도 동작합니다:
 
 ```sh
-xcodebuild -scheme Islet -destination 'platform=macOS,arch=arm64' -derivedDataPath build/DerivedData build
+xcodebuild -scheme Islet -destination 'platform=macOS,arch=arm64' -derivedDataPath build.noindex/DerivedData build
 ```
 
 > `swift run` / Xcode 실행은 `.app` 번들이 아니므로 번들 ID 가 적용되지 않습니다.
-> 설정 저장 위치(UserDefaults 도메인)가 달라지니, 실제 사용·권한 확인은 `scripts/build-app.sh` 로 만든 `Islet.app` 으로 하세요.
+> 설정 저장 위치(UserDefaults 도메인)가 달라지니, 실제 사용·권한 확인은 `scripts/install.sh` 로 설치한 `/Applications/Islet.app` 으로 하세요.
 
 ## 사용법
 
@@ -178,7 +181,7 @@ MediaRemote 사용이 허용된 시스템 바이너리 `/usr/bin/perl` 이 어�
 ## 권한
 
 - **윈도우 정렬은 손쉬운 사용(Accessibility) 권한이 필요합니다.** 권한이 없으면 설정 창 윈도우 정렬 탭에 노란 안내와 **권한 요청** / **시스템 설정 열기** 버튼이 뜹니다. 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용에서 Islet 을 켜면 안내가 자동으로 사라집니다. 권한 없이 정렬 단축키를 누르면 권한 요청 대화상자가 뜹니다.
-  - ⚠️ `scripts/build-app.sh` 는 ad-hoc 서명이라 **다시 빌드할 때마다 서명이 바뀌어 기존 권한이 무효가 될 수 있습니다.** 목록에 Islet 이 켜져 있는데도 동작하지 않으면 목록에서 Islet 을 `−` 로 지우고 다시 추가하세요 (또는 `tccutil reset Accessibility com.islet.app`). 항상 같은 경로(예: `/Applications/Islet.app`)에서 실행하는 것이 좋습니다.
+  - ⚠️ `scripts/build-app.sh` 는 ad-hoc 서명이라 **다시 빌드할 때마다 서명이 바뀌어 기존 권한이 무효가 될 수 있습니다.** 목록에 Islet 이 켜져 있는데도 동작하지 않으면 목록에서 Islet 을 `−` 로 지우고 다시 추가하세요 (또는 `tccutil reset Accessibility com.islet.app`). `scripts/install.sh` 로 설치해 항상 `/Applications/Islet.app` 에서 실행하세요.
 - **앱 스위처**도 손쉬운 사용 권한을 씁니다 (없으면 보이는 창만 앱 단위로 전환). 썸네일은 **화면 및 시스템 오디오 녹음** 권한이 필요하며, 없으면 아이콘만 보입니다. 설정 창 앱 스위처 탭에 두 권한의 안내·요청 버튼이 있습니다. 화면 기록 권한은 켠 뒤 Islet 을 재시작해야 적용될 수 있습니다.
 - **앱 삭제**는 기본적으로 권한이 필요 없지만, 다른 앱의 `~/Library/Containers` 등을 읽거나 옮길 때 macOS 가 "다른 앱의 데이터에 접근" 확인을 띄울 수 있고, `/Applications` 의 앱이 root 소유(일부 App Store·설치 프로그램 앱)이면 휴지통 이동이 실패할 수 있습니다 (실패 메시지가 표시됩니다 — 그때는 Finder 에서 삭제). 시스템 설정 › 개인정보 보호 및 보안 › 앱 관리 권한을 요구할 수도 있습니다.
 - **키보드 청소 모드**는 키 입력을 가로채 막기 위해 **손쉬운 사용** 권한이 필요합니다 (활성 `CGEventTap`). 환경에 따라 **입력 모니터링** 권한을 추가로 요구할 수 있으니, 권한을 켰는데도 시작이 실패하면 시스템 설정 › 개인정보 보호 및 보안 › 입력 모니터링에서도 Islet 을 켜고 재시작하세요.
@@ -192,8 +195,9 @@ MediaRemote 사용이 허용된 시스템 바이너리 `/usr/bin/perl` 이 어�
 ```
 Package.swift
 Resources/Info.plist          # LSUIElement, com.islet.app, macOS 14, 자동화·블루투스 사용 설명
-scripts/build-app.sh          # SwiftPM 빌드 → 어댑터 빌드 → Islet.app 조립 → ad-hoc 서명
-scripts/build-mediaremote-adapter.sh  # ThirdParty/mediaremote-adapter → build/MediaRemoteAdapter
+scripts/build-app.sh          # SwiftPM 빌드 → 어댑터 빌드 → build.noindex/Islet.app 조립 → ad-hoc 서명
+scripts/build-mediaremote-adapter.sh  # ThirdParty/mediaremote-adapter → build.noindex/MediaRemoteAdapter
+scripts/install.sh            # 빌드 → 실행 중인 Islet 종료 → /Applications 에 설치 → 실행
 ThirdParty/mediaremote-adapter/       # 지금 재생 중 정보 우회 (BSD-3, VENDORED.md 참고)
 Sources/
   Islet/                      # 앱 본체: 진입점, 메뉴바 아이콘, 설정 창

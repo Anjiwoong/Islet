@@ -168,7 +168,7 @@ final class IsletEventBusTests: XCTestCase {
 final class MediaRemoteAdapterIntegrationTests: XCTestCase {
     func testAdapterGetRunsWithSystemPerl() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let dir = root.appendingPathComponent("build/MediaRemoteAdapter")
+        let dir = root.appendingPathComponent("build.noindex/MediaRemoteAdapter")
         let script = dir.appendingPathComponent("mediaremote-adapter.pl")
         let framework = dir.appendingPathComponent("MediaRemoteAdapter.framework")
         try XCTSkipUnless(FileManager.default.fileExists(atPath: script.path), "어댑터가 빌드되지 않음")

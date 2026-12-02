@@ -25,7 +25,7 @@ final class MediaRemoteAdapterSource {
         self.location = location
     }
 
-    /// 앱 번들(Contents/Resources/MediaRemoteAdapter) → 환경변수 → 개발 중 저장소의 build/MediaRemoteAdapter 순서로 찾는다.
+    /// 앱 번들(Contents/Resources/MediaRemoteAdapter) → 환경변수 → 개발 중 저장소의 build.noindex/MediaRemoteAdapter 순서로 찾는다.
     static func locate() -> Location? {
         var candidates: [URL] = []
         if let resources = Bundle.main.resourceURL { candidates.append(resources.appendingPathComponent("MediaRemoteAdapter")) }
@@ -33,7 +33,7 @@ final class MediaRemoteAdapterSource {
         var dir = Bundle.main.executableURL?.deletingLastPathComponent()
         for _ in 0..<6 {
             guard let current = dir else { break }
-            candidates.append(current.appendingPathComponent("build/MediaRemoteAdapter"))
+            candidates.append(current.appendingPathComponent("build.noindex/MediaRemoteAdapter"))
             dir = current.deletingLastPathComponent()
         }
         for base in candidates {

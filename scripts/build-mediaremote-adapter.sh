@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # ThirdParty/mediaremote-adapter 를 MediaRemoteAdapter.framework 로 빌드한다 (CMake 없이 clang 직접 사용).
-# 결과: build/MediaRemoteAdapter/{MediaRemoteAdapter.framework, mediaremote-adapter.pl}
+# 결과: build.noindex/MediaRemoteAdapter/{MediaRemoteAdapter.framework, mediaremote-adapter.pl}
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/ThirdParty/mediaremote-adapter"
-OUT="$ROOT/build/MediaRemoteAdapter"
+OUT="$ROOT/build.noindex/MediaRemoteAdapter"
 FW="$OUT/MediaRemoteAdapter.framework"
 
 rm -rf "$OUT"
