@@ -12,6 +12,7 @@ final class IslandViewModel: ObservableObject {
     @Published var tab: IslandTab = .music
     let nowPlaying: NowPlayingCenter
     let tools = QuickTools.shared
+    var inbox = NotificationInbox()
     var onTap: (() -> Void)?
 
     init(geometry: IslandGeometry, nowPlaying: NowPlayingCenter) {
@@ -25,13 +26,28 @@ final class IslandViewModel: ObservableObject {
 
 /// 펼친 아일랜드의 탭.
 public enum IslandTab: String, CaseIterable, Sendable {
-    case music, tools
+    case music, tools, alerts
 
-    var title: String { self == .music ? "음악" : "도구" }
-    var symbol: String { self == .music ? "music.note" : "square.grid.2x2" }
+    var title: String {
+        switch self {
+        case .music: "음악"
+        case .tools: "도구"
+        case .alerts: "알림"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .music: "music.note"
+        case .tools: "square.grid.2x2"
+        case .alerts: "bell"
+        }
+    }
 
-    /// 펼칠 때 기본 탭: 재생 중이면 음악, 아니면 도구.
-    public static func preferred(isPlaying: Bool) -> IslandTab { isPlaying ? .music : .tools }
+    /// 펼칠 때 기본 탭: 방금 알림이 왔으면 알림, 재생 중이면 음악, 아니면 도구.
+    public static func preferred(isPlaying: Bool, recentAlert: Bool = false) -> IslandTab {
+        if recentAlert { return .alerts }
+        return isPlaying ? .music : .tools
+    }
 }
 
 struct IslandView: View {
@@ -48,7 +64,6 @@ struct IslandView: View {
         ZStack(alignment: .top) {
             shape.fill(Color.black)
             content
-                .padding(.top, model.geometry.attachedToTop && !isCollapsed ? model.geometry.collapsedHeight : 0)
                 .frame(width: size.width, height: size.height, alignment: .top)
         }
         .frame(width: size.width, height: size.height)
@@ -56,6 +71,8 @@ struct IslandView: View {
         .shadow(color: .black.opacity(model.geometry.attachedToTop ? 0 : 0.3), radius: 6, y: 2)
         .contentShape(shape)
         .onTapGesture { model.onTap?() }
+        // 비대칭 날개: 노치(화면 가운데)는 그대로 두고 모양만 옆으로 민다.
+        .offset(x: model.geometry.horizontalOffset(for: model.mode))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(.spring(response: 0.35, dampingFraction: 0.82), value: model.mode)
         .animation(.easeInOut(duration: 0.2), value: model.event)
@@ -116,93 +133,167 @@ struct IslandView: View {
         }
     }
 
-    // MARK: 알림
+    // MARK: 알림 (노치 양옆 날개)
 
+    /// 높이는 접힌 상태 그대로. 왼쪽 날개: 아이콘 + 짧은 라벨(보낸 이·앱·"볼륨"), 오른쪽 날개: 본문 또는 값.
+    /// 좌우 폭은 각자 내용대로(비대칭)이고, 넘치면 오른쪽 본문만 말줄임(…).
+    @ViewBuilder
     private var notification: some View {
-        HStack(spacing: 12) {
-            if let event = model.event {
-                Image(systemName: event.symbol)
-                    .font(.system(size: 20, weight: .semibold))
-                    .frame(width: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(event.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    if let detail = event.detail {
-                        Text(detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
-                    }
+        if let event = model.event, case .notification(let l, let r) = model.mode {
+            let h = model.geometry.collapsedHeight
+            let parts = IslandNotice.parts(for: event)
+            let leftWidth = IslandGeometry.clamp(l, IslandGeometry.leftWingRange)
+            let rightWidth = IslandGeometry.clamp(r, IslandGeometry.rightWingRange)
+            let left = HStack(spacing: 6) {
+                eventIcon(event, size: IslandNotice.iconSize(collapsedHeight: h))
+                if let label = parts.left {
+                    Text(label).font(IslandNotice.labelFont).lineLimit(1).truncationMode(.tail)
                 }
-                Spacer(minLength: 0)
-                if let progress = event.progress {
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(.white.opacity(0.2))
-                        Capsule().fill(.white).frame(width: 90 * min(max(progress, 0), 1))
-                    }
-                    .frame(width: 90, height: 5)
+            }
+            let right = rightContent(parts)
+            if model.geometry.attachedToTop {
+                HStack(spacing: 0) {
+                    left
+                        .padding(.leading, IslandGeometry.topFlare + 8)
+                        .padding(.trailing, 10)
+                        .frame(width: leftWidth, alignment: .leading)
+                    Spacer(minLength: 0)   // 실제(또는 가상) 노치 자리
+                    right
+                        .padding(.leading, 10)
+                        .padding(.trailing, IslandGeometry.topFlare + 10)
+                        .frame(width: rightWidth, alignment: .leading)
                 }
+                .frame(maxHeight: .infinity)
+            } else {
+                HStack(spacing: 10) {
+                    left
+                    right
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10)
+                .frame(maxHeight: .infinity)
             }
         }
-        .padding(.horizontal, 16)
-        .frame(height: 44)
     }
 
-    // MARK: 펼침
+    @ViewBuilder
+    private func rightContent(_ parts: IslandNotice.Parts) -> some View {
+        if let progress = parts.progress {
+            let p = min(max(progress, 0), 1)
+            HStack(spacing: 6) {
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.22))
+                    Capsule().fill(.white).frame(width: IslandNotice.progressWidth * p)
+                }
+                .frame(width: IslandNotice.progressWidth, height: 4)
+                Text("\(Int((p * 100).rounded()))").font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    .frame(minWidth: 24, alignment: .trailing)
+            }
+        } else if let text = parts.right {
+            Text(text)
+                .font(parts.left == nil ? IslandNotice.labelFont : IslandNotice.bodyFont)
+                .foregroundStyle(.white.opacity(parts.left == nil ? 1 : 0.8))
+                .lineLimit(1).truncationMode(.tail)
+        }
+    }
+
+    @ViewBuilder
+    private func eventIcon(_ event: IsletEvent, size: CGFloat) -> some View {
+        if let bid = event.appBundleIdentifier, let icon = IslandAppIcons.icon(for: bid) {
+            Image(nsImage: icon).resizable().interpolation(.high).frame(width: size, height: size)
+        } else if event.kind == .music, nowPlaying.artwork != nil {
+            artwork(size: size, radius: 4)
+        } else {
+            Image(systemName: event.symbol)
+                .font(.system(size: size * 0.62, weight: .semibold))
+                .frame(width: size, height: size)
+        }
+    }
+
+    // MARK: 펼침 (노치를 감싸는 넓은 윗줄 + 얕은 본문)
 
     private var expanded: some View {
-        VStack(spacing: 10) {
-            HStack {
-                IslandTabBar(tab: $model.tab)
-                Spacer()
-                KeepAwakePill(tools: model.tools)
-            }
+        let g = model.geometry
+        return VStack(spacing: 0) {
+            topStrip
+                .frame(height: g.collapsedHeight)
             Group {
                 switch model.tab {
                 case .music: musicTab
                 case .tools: IslandToolsTab(tools: model.tools)
+                case .alerts: IslandAlertsTab(inbox: model.inbox)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
             .transition(.opacity)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 12)
+    }
+
+    /// 노치 높이의 윗줄: 왼쪽 날개에 탭, 오른쪽 날개에 상태(잠자기 방지 남은 시간·재생 파형·알림 수).
+    private var topStrip: some View {
+        let g = model.geometry
+        let gap = g.attachedToTop ? (g.notch?.width ?? IslandGeometry.virtualNotchWidth) : 0
+        return HStack(spacing: 0) {
+            HStack {
+                IslandTabBar(tab: $model.tab, tabs: tabs, compact: g.collapsedHeight < 30)
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, IslandGeometry.topFlare + 12)
+            .frame(maxWidth: .infinity)
+            Color.clear.frame(width: gap)
+            HStack(spacing: 10) {
+                Spacer(minLength: 0)
+                IslandStatusStrip(model: model, tools: model.tools, nowPlaying: nowPlaying, inbox: model.inbox)
+            }
+            .padding(.trailing, IslandGeometry.topFlare + 14)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var tabs: [IslandTab] {
+        model.inbox.items.isEmpty ? [.music, .tools] : [.music, .tools, .alerts]
     }
 
     @ViewBuilder
     private var musicTab: some View {
         if let music = model.music {
-            VStack(spacing: 10) {
-                HStack(spacing: 12) {
-                    artwork(size: 56, radius: 10)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(music.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+            // 넓고 얕게: 앨범 아트 | 제목·가수·진행 막대 | 재생 버튼
+            HStack(spacing: 14) {
+                artwork(size: 64, radius: 12)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(music.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                    HStack(spacing: 5) {
+                        if let bid = music.bundleIdentifier, let icon = IslandAppIcons.icon(for: bid) {
+                            Image(nsImage: icon).resizable().frame(width: 13, height: 13)
+                        }
                         Text([music.artist, music.album].compactMap { $0 }.joined(separator: " — "))
                             .font(.system(size: 12)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
-                        if let bid = music.bundleIdentifier, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bid) {
-                            HStack(spacing: 4) {
-                                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 14, height: 14)
-                                Text(FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: ""))
-                                    .font(.system(size: 10)).foregroundStyle(.white.opacity(0.5))
-                            }
-                        }
                     }
-                    Spacer(minLength: 0)
-                    EqualizerBars(isPlaying: music.isPlaying).frame(width: 16, height: 14)
+                    ProgressRow(info: music) { nowPlaying.seek(to: $0) }
+                        .padding(.top, 2)
                 }
-                ProgressRow(info: music) { nowPlaying.seek(to: $0) }
-                HStack(spacing: 28) {
+                HStack(spacing: 18) {
                     controlButton("backward.fill") { nowPlaying.send(.previousTrack) }
-                    controlButton(music.isPlaying ? "pause.fill" : "play.fill", size: 22) { nowPlaying.send(.togglePlayPause) }
+                    controlButton(music.isPlaying ? "pause.fill" : "play.fill", size: 24) { nowPlaying.send(.togglePlayPause) }
                     controlButton("forward.fill") { nowPlaying.send(.nextTrack) }
                 }
             }
+            .frame(maxHeight: .infinity)
         } else {
-            VStack(spacing: 6) {
+            HStack(spacing: 12) {
                 Image(systemName: "music.note").font(.system(size: 22)).foregroundStyle(.white.opacity(0.5))
-                Text("재생 중인 음악 없음").font(.system(size: 13, weight: .medium))
-                Text("Apple Music·Spotify·브라우저 등에서 재생하면 여기에 표시됩니다.")
-                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                    .frame(width: 64, height: 64).background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("재생 중인 음악 없음").font(.system(size: 13, weight: .medium))
+                    Text("Apple Music·Spotify·브라우저 등에서 재생하면 여기에 표시됩니다.")
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                }
+                Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxHeight: .infinity)
         }
     }
 
@@ -271,7 +362,7 @@ private struct ProgressRow: View {
 }
 
 /// 재생 중 표시 막대.
-private struct EqualizerBars: View {
+struct EqualizerBars: View {
     let isPlaying: Bool
 
     var body: some View {

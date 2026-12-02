@@ -3,7 +3,7 @@ import Foundation
 /// 아일랜드에 잠깐 띄울 이벤트 (잠자기 방지 켜짐, 입력기 전환, 곡 변경, 충전 연결 등).
 public struct IsletEvent: Equatable, Sendable {
     public enum Kind: String, CaseIterable, Codable, Sendable {
-        case keepAwake, inputSource, keyboardClean, music, power, bluetooth, volume, brightness, general
+        case keepAwake, inputSource, keyboardClean, music, power, bluetooth, volume, brightness, appNotification, general
 
         public var title: String {
             switch self {
@@ -15,6 +15,7 @@ public struct IsletEvent: Equatable, Sendable {
             case .bluetooth: "블루투스 기기"
             case .volume: "볼륨"
             case .brightness: "밝기"
+            case .appNotification: "다른 앱 알림"
             case .general: "기타"
             }
         }
@@ -26,13 +27,20 @@ public struct IsletEvent: Equatable, Sendable {
     public var detail: String?
     /// 0...1 이면 진행 막대(볼륨·밝기 등)를 표시.
     public var progress: Double?
+    /// 왼쪽 날개에 그 앱 아이콘을 쓰고, 누르면 그 앱을 연다 (다른 앱 알림).
+    public var appBundleIdentifier: String?
+    /// 보여 줄 시간 (nil = 기본 2.2초).
+    public var duration: TimeInterval?
 
-    public init(kind: Kind, symbol: String, title: String, detail: String? = nil, progress: Double? = nil) {
+    public init(kind: Kind, symbol: String, title: String, detail: String? = nil, progress: Double? = nil,
+                appBundleIdentifier: String? = nil, duration: TimeInterval? = nil) {
         self.kind = kind
         self.symbol = symbol
         self.title = title
         self.detail = detail
         self.progress = progress
+        self.appBundleIdentifier = appBundleIdentifier
+        self.duration = duration
     }
 }
 

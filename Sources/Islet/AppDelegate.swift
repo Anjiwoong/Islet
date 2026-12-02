@@ -148,7 +148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func renderSnapshots(to dir: URL) {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let router = SettingsRouter()
-        for page in ["general", "apps", "window", "keepAwake"] {
+        for page in ["general", "apps", "window", "keepAwake", "island"] {
             router.selection = page
             if page == "apps" { apps.model.select(path: "/System/Applications/Calculator.app") }
             Snapshot.render(SettingsRootView(features: features, router: router), size: CGSize(width: 880, height: 600),
@@ -163,10 +163,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #if DEBUG
         // 아일랜드 펼친 상태: 도구 탭, 음악 탭.
         tools.inputSourceLabel = "한"
-        Snapshot.render(island.snapshotView(tab: .tools), size: CGSize(width: 600, height: 260), name: "island-tools", to: dir, titled: false)
+        Snapshot.render(island.snapshotView(tab: .tools), size: CGSize(width: 700, height: 200), name: "island-tools", to: dir, titled: false)
         island.nowPlaying.setPreview(NowPlayingInfo(title: "Midnight Harbor", artist: "Low Tide Club", album: "Islet Sessions",
                                                     duration: 197, elapsed: 72, timestamp: Date(), playbackRate: 1, isPlaying: true))
-        Snapshot.render(island.snapshotView(tab: .music), size: CGSize(width: 600, height: 260), name: "island-music", to: dir, titled: false)
+        Snapshot.render(island.snapshotView(tab: .music), size: CGSize(width: 700, height: 200), name: "island-music", to: dir, titled: false)
+        // 날개형 이벤트·알림 (높이는 노치 그대로)
+        island.inbox.add(.init(appName: "카카오톡", appBundleIdentifier: "com.kakao.KakaoTalkMac", title: "김민지",
+                               subtitle: nil, body: "오늘 저녁 7시에 강남역에서 보는 거 맞지? 늦으면 연락 줘!"))
+        island.inbox.add(.init(appName: "Slack", appBundleIdentifier: "com.tinyspeck.slackmacgap", title: "#design",
+                               subtitle: "박서준", body: "시안 2-A 로 확정됐습니다"))
+        let events: [(String, IsletEvent)] = [
+            ("notice-kakao", IsletEvent(kind: .appNotification, symbol: "app.badge.fill", title: "김민지",
+                                        detail: "오늘 저녁 7시에 강남역에서 보는 거 맞지? 늦으면 연락 줘!", appBundleIdentifier: "com.kakao.KakaoTalkMac")),
+            ("notice-volume", IsletEvent(kind: .volume, symbol: "speaker.wave.2.fill", title: "볼륨", progress: 0.62)),
+            ("notice-input", IsletEvent(kind: .inputSource, symbol: "keyboard", title: "한국어", detail: "2벌식")),
+            ("notice-power", IsletEvent(kind: .power, symbol: "battery.100.bolt", title: "충전 중", detail: "85%")),
+        ]
+        for (name, event) in events {
+            Snapshot.render(island.snapshotView(tab: .music, event: event), size: CGSize(width: 640, height: 200), name: name, to: dir, titled: false)
+        }
+        Snapshot.render(island.snapshotView(tab: .alerts), size: CGSize(width: 700, height: 200), name: "island-alerts", to: dir, titled: false)
         island.nowPlaying.setPreview(nil)
         #endif
         for state in [StatusIconState.normal, .keepAwake, .keyboardClean] {

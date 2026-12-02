@@ -75,7 +75,7 @@ final class IslandGeometryTests: XCTestCase {
         XCTAssertEqual(active.midX, idle.midX, accuracy: 0.5)
         let expanded = notched.frame(for: .expanded)
         XCTAssertEqual(expanded.maxY, 982)
-        XCTAssertEqual(expanded.height, 186 + 32) // 노치 아래로 내용
+        XCTAssertEqual(expanded.height, 118 + 32) // 노치 높이 윗줄 + 얕은 본문
     }
 
     func testExternalScreenBelowMenuBar() {
@@ -88,7 +88,7 @@ final class IslandGeometryTests: XCTestCase {
         XCTAssertEqual(f.maxY, 1440 - 25 - 6)
         XCTAssertEqual(f.height, 28)
         XCTAssertEqual(g.frame(for: .expanded).maxY, f.maxY) // 펼쳐도 위쪽 가장자리는 그대로
-        XCTAssertEqual(g.frame(for: .expanded).height, 186)
+        XCTAssertEqual(g.frame(for: .expanded).height, 118 + 28)
     }
 
     func testExternalScreenOverMenuBarLooksLikeNotch() {
@@ -104,7 +104,7 @@ final class IslandGeometryTests: XCTestCase {
         // 펼쳐도 위에 붙은 채 아래로 자란다
         let e = g.frame(for: .expanded)
         XCTAssertEqual(e.maxY, 2160)
-        XCTAssertEqual(e.height, 186 + 30)
+        XCTAssertEqual(e.height, 118 + 30)
         XCTAssertEqual(e.midX, 960, accuracy: 0.5)
         // 메뉴바 자동 숨김(0)이어도 최소 높이
         let hidden = IslandGeometry(screenFrame: g.screenFrame, notch: nil, menuBarHeight: 0, placement: .overMenuBar)
@@ -271,5 +271,88 @@ final class IslandTabTests: XCTestCase {
     func testPreferredTabFollowsPlayback() {
         XCTAssertEqual(IslandTab.preferred(isPlaying: true), .music)
         XCTAssertEqual(IslandTab.preferred(isPlaying: false), .tools)
+    }
+}
+
+@MainActor
+final class IslandNotificationTests: XCTestCase {
+    func testNotificationUsesAsymmetricWingsAtNotchHeight() {
+        let g = IslandGeometry(screenFrame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+                               notch: CGSize(width: 185, height: 32), menuBarHeight: 32, placement: .overMenuBar)
+        let f = g.frame(for: .notification(left: 60, right: 200))
+        XCTAssertEqual(f.height, 32, "높이는 노치 높이 그대로")
+        XCTAssertEqual(f.width, 185 + 60 + 200, "좌우 각자 내용대로")
+        // 노치(화면 가운데)는 제자리: 노치 왼쪽 끝 = 가운데 - 92.5, 그 왼쪽으로 60
+        XCTAssertEqual(f.minX, 756 - 92.5 - 60, accuracy: 0.6)
+        XCTAssertEqual(f.maxX, 756 + 92.5 + 200, accuracy: 0.6)
+        XCTAssertEqual(g.horizontalOffset(for: .notification(left: 60, right: 200)), 70)
+        // 최대 폭을 넘으면 범위 안으로 (오른쪽 본문은 말줄임)
+        XCTAssertEqual(g.frame(for: .notification(left: 999, right: 999)).width,
+                       185 + IslandGeometry.leftWingRange.upperBound + IslandGeometry.rightWingRange.upperBound)
+    }
+
+    func testNoticePartsSplitLeftLabelAndRightValue() {
+        let volume = IslandNotice.parts(for: IsletEvent(kind: .volume, symbol: "speaker", title: "볼륨 62%", progress: 0.62))
+        XCTAssertEqual(volume, .init(left: "볼륨", right: nil, progress: 0.62))
+        let power = IslandNotice.parts(for: IsletEvent(kind: .power, symbol: "bolt", title: "전원 분리됨 — 배터리 사용 중", detail: "80%", progress: 0.8))
+        XCTAssertEqual(power.left, "전원 분리됨")
+        let message = IslandNotice.parts(for: IsletEvent(kind: .appNotification, symbol: "app", title: "김민지", detail: "오늘 저녁 7시"))
+        XCTAssertEqual(message, .init(left: "김민지", right: "오늘 저녁 7시", progress: nil))
+        let plain = IslandNotice.parts(for: IsletEvent(kind: .general, symbol: "x", title: "테스트"))
+        XCTAssertEqual(plain, .init(left: nil, right: "테스트", progress: nil))
+    }
+
+    func testBannerParsing() {
+        // macOS 27 카카오톡 배너 (미리보기 숨김): title·body 식별자, 설명에 앱 이름
+        let kakao = NotificationMirror.makeBanner(identifier: "B999", summary: "카카오톡 새로운 메시지가 있습니다.",
+                                                  texts: [("title", "카카오톡"), ("body", "1개의 알림")])
+        XCTAssertEqual(kakao?.id, "B999")
+        XCTAssertEqual(kakao?.title, "카카오톡")
+        XCTAssertEqual(kakao?.body, "1개의 알림")
+        // 머리글(header)·부제목이 있는 형식
+        let slack = NotificationMirror.makeBanner(identifier: nil, summary: nil,
+                                                  texts: [("header", "Slack"), ("title", "김철수"), ("subtitle", "#general"), ("body", "회의 5분 뒤")])
+        XCTAssertEqual(slack?.appName, "Slack")
+        XCTAssertEqual(slack?.subtitle, "#general")
+        XCTAssertFalse(slack?.id.isEmpty ?? true, "식별자가 없으면 내용으로 키를 만든다")
+        XCTAssertNil(NotificationMirror.makeBanner(identifier: "x", summary: nil, texts: []))
+    }
+
+    func testSourceResolver() {
+        let apps = [NotificationSourceResolver.App(name: "카카오톡", bundleIdentifier: "com.kakao.KakaoTalkMac"),
+                    NotificationSourceResolver.App(name: "Slack", bundleIdentifier: "com.tinyspeck.slackmacgap"),
+                    NotificationSourceResolver.App(name: "메시지", bundleIdentifier: "com.apple.MobileSMS")]
+        XCTAssertEqual(NotificationSourceResolver.resolve(header: nil, summary: "카카오톡 새로운 메시지가 있습니다.", title: "카카오톡", among: apps)?.bundleIdentifier,
+                       "com.kakao.KakaoTalkMac")
+        XCTAssertEqual(NotificationSourceResolver.resolve(header: "slack", summary: nil, title: "김철수", among: apps)?.bundleIdentifier,
+                       "com.tinyspeck.slackmacgap")
+        XCTAssertNil(NotificationSourceResolver.resolve(header: nil, summary: "알 수 없음", title: "홍길동", among: apps))
+    }
+
+    func testOldIslandSettingsKeepValuesWhenNewFieldsAdded() throws {
+        // 새 필드(다른 앱 알림)가 없던 예전 저장값: 화면별 설정이 초기화되면 안 된다.
+        let old = #"{"screenOverrides":{"ABC":true},"placement":"belowMenuBar","eventsOnMainScreenWithoutNotch":true,"layoutVersion":3,"hideInFullscreen":false,"expandOnHover":true,"showMusic":true,"mutedEvents":["volume"]}"#
+        let suite = "IsletTests.IslandOld.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(Data(old.utf8), forKey: "island.settings")
+        let settings = IslandSettings(defaults: defaults)
+        XCTAssertEqual(settings.values.screenOverrides, ["ABC": true])
+        XCTAssertEqual(settings.values.placement, .belowMenuBar)
+        XCTAssertFalse(settings.values.hideInFullscreen)
+        XCTAssertEqual(settings.values.mutedEvents, [.volume])
+        XCTAssertTrue(settings.values.showAppNotifications)
+        XCTAssertFalse(settings.values.hideSystemBanners)
+    }
+
+    func testInboxKeepsNewestFirstAndCaps() {
+        let inbox = NotificationInbox()
+        for i in 0..<(NotificationInbox.maximumItems + 5) {
+            inbox.add(.init(appName: "A", appBundleIdentifier: nil, title: "\(i)", subtitle: nil, body: nil))
+        }
+        XCTAssertEqual(inbox.items.count, NotificationInbox.maximumItems)
+        XCTAssertEqual(inbox.items.first?.title, "\(NotificationInbox.maximumItems + 4)")
+        XCTAssertTrue(inbox.hasRecentArrival())
+        XCTAssertEqual(IslandTab.preferred(isPlaying: true, recentAlert: true), .alerts)
     }
 }

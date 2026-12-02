@@ -20,8 +20,15 @@ public enum IslandPlacement: String, Codable, CaseIterable, Sendable {
 public struct IslandGeometry: Equatable, Sendable {
     public enum Mode: Equatable, Sendable {
         case collapsed(hasActivity: Bool)
-        case notification
+        /// 이벤트·알림: 높이는 접힌 상태 그대로, 노치 왼쪽으로 `left`, 오른쪽으로 `right` 만큼 넓어진다
+        /// (각자 내용 크기대로 — 비대칭).
+        case notification(left: CGFloat, right: CGFloat)
         case expanded
+
+        public var isNotification: Bool {
+            if case .notification = self { return true }
+            return false
+        }
     }
 
     public var screenFrame: CGRect
@@ -42,9 +49,29 @@ public struct IslandGeometry: Equatable, Sendable {
     public var attachedToTop: Bool { notch != nil || placement == .overMenuBar }
 
     static let gap: CGFloat = 6
-    /// 펼친 상태 내용 영역: [음악 | 도구] 탭 머리줄 + 내용.
-    static let expandedSize = CGSize(width: 440, height: 186)
-    static let notificationWidth: CGFloat = 340
+    /// 펼친 상태: 노치를 감싸는 넓은 윗줄(탭·상태) 아래의 얕은 본문 영역.
+    static let expandedSize = CGSize(width: 580, height: 118)
+    /// 왼쪽 날개(아이콘 + 보낸 이/라벨) 폭 범위.
+    public static let leftWingRange: ClosedRange<CGFloat> = 30...170
+    /// 오른쪽 날개(본문/값) 폭 범위. 넘치면 오른쪽 본문만 말줄임.
+    public static let rightWingRange: ClosedRange<CGFloat> = 40...260
+
+    /// 날개 안쪽(노치 쪽) 여백과 바깥쪽 여백(+ 위쪽 곡선)을 더한 폭.
+    public static func leftWing(forContentWidth width: CGFloat) -> CGFloat {
+        clamp((width + 10 + topFlare + 8).rounded(.up), leftWingRange)
+    }
+
+    public static func rightWing(forContentWidth width: CGFloat) -> CGFloat {
+        clamp((width + 10 + topFlare + 10).rounded(.up), rightWingRange)
+    }
+
+    static func clamp(_ v: CGFloat, _ r: ClosedRange<CGFloat>) -> CGFloat { min(max(v, r.lowerBound), r.upperBound) }
+
+    /// 알림 모양이 노치(화면 가운데) 기준으로 가로로 치우친 정도 (오른쪽 +).
+    public func horizontalOffset(for mode: Mode) -> CGFloat {
+        guard attachedToTop, case .notification(let l, let r) = mode else { return 0 }
+        return (Self.clamp(r, Self.rightWingRange) - Self.clamp(l, Self.leftWingRange)) / 2
+    }
     /// 노치 없는 화면에 그리는 "가상 노치"의 너비 (MacBook 노치와 비슷하게).
     public static let virtualNotchWidth: CGFloat = 190
     /// 노치 아래 모서리 바깥으로 살짝 퍼지는 곡선(진짜 노치의 위쪽 모서리 모양) 폭.
@@ -69,12 +96,16 @@ public struct IslandGeometry: Equatable, Sendable {
                 return CGSize(width: base + (hasActivity ? activityWing * 2 : 0), height: collapsedHeight)
             }
             return CGSize(width: hasActivity ? 150 : 110, height: collapsedHeight)
-        case .notification:
-            let extra: CGFloat = attachedToTop ? collapsedHeight : 0
-            return CGSize(width: max(Self.notificationWidth, (notch?.width ?? Self.virtualNotchWidth) + 120), height: 44 + extra)
+        case .notification(let l, let r):
+            let lw = Self.clamp(l, Self.leftWingRange), rw = Self.clamp(r, Self.rightWingRange)
+            if attachedToTop {
+                return CGSize(width: (notch?.width ?? Self.virtualNotchWidth) + lw + rw, height: collapsedHeight)
+            }
+            // 메뉴바 아래 알약: 가운데 노치 자리가 없으니 두 날개만.
+            return CGSize(width: lw + rw, height: collapsedHeight)
         case .expanded:
-            let extra: CGFloat = attachedToTop ? collapsedHeight : 0
-            return CGSize(width: Self.expandedSize.width, height: Self.expandedSize.height + extra)
+            // 윗줄(접힌 높이) + 본문. 노치 화면에선 윗줄이 노치 양옆 날개가 된다.
+            return CGSize(width: Self.expandedSize.width, height: Self.expandedSize.height + collapsedHeight)
         }
     }
 
@@ -86,7 +117,7 @@ public struct IslandGeometry: Equatable, Sendable {
 
     public func frame(for mode: Mode) -> CGRect {
         let size = size(for: mode)
-        return CGRect(x: (screenFrame.midX - size.width / 2).rounded(), y: topY - size.height,
+        return CGRect(x: (screenFrame.midX - size.width / 2 + horizontalOffset(for: mode)).rounded(), y: topY - size.height,
                       width: size.width, height: size.height)
     }
 }

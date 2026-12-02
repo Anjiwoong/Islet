@@ -21,6 +21,36 @@ public final class IslandSettings: ObservableObject {
         public var showMusic = true
         /// 표시하지 않을 이벤트 종류.
         public var mutedEvents: Set<IsletEvent.Kind> = []
+        /// 다른 앱 알림(카카오톡·Slack·메시지 등)을 아일랜드에 표시 (손쉬운 사용 권한 필요).
+        public var showAppNotifications = true
+        /// 아일랜드에 띄운 알림은 시스템 배너를 화면 밖으로 치워 아일랜드에만 보이게.
+        public var hideSystemBanners = false
+        /// 아일랜드에 표시하지 않을 앱 (번들 ID).
+        public var excludedNotificationApps: [String] = []
+        /// 알림을 보여 주는 시간(초).
+        public var notificationSeconds: Double = 5
+
+        public init() {}
+
+        // 새 항목이 생겨도 예전 저장값(나머지 설정)이 초기화되지 않도록 없는 키는 기본값으로 읽는다.
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            let d = Values()
+            screenOverrides = try c.decodeIfPresent([String: Bool].self, forKey: .screenOverrides) ?? d.screenOverrides
+            placement = try c.decodeIfPresent(IslandPlacement.self, forKey: .placement) ?? d.placement
+            eventsOnMainScreenWithoutNotch = try c.decodeIfPresent(Bool.self, forKey: .eventsOnMainScreenWithoutNotch) ?? d.eventsOnMainScreenWithoutNotch
+            layoutVersion = try c.decodeIfPresent(Int.self, forKey: .layoutVersion) ?? 0
+            hideInFullscreen = try c.decodeIfPresent(Bool.self, forKey: .hideInFullscreen) ?? d.hideInFullscreen
+            expandOnHover = try c.decodeIfPresent(Bool.self, forKey: .expandOnHover) ?? d.expandOnHover
+            showMusic = try c.decodeIfPresent(Bool.self, forKey: .showMusic) ?? d.showMusic
+            // 모르는 이벤트 종류가 섞여 있어도 나머지는 살린다.
+            let muted = (try? c.decodeIfPresent([String].self, forKey: .mutedEvents)) ?? nil
+            mutedEvents = Set((muted ?? []).compactMap(IsletEvent.Kind.init(rawValue:)))
+            showAppNotifications = try c.decodeIfPresent(Bool.self, forKey: .showAppNotifications) ?? d.showAppNotifications
+            hideSystemBanners = try c.decodeIfPresent(Bool.self, forKey: .hideSystemBanners) ?? d.hideSystemBanners
+            excludedNotificationApps = try c.decodeIfPresent([String].self, forKey: .excludedNotificationApps) ?? d.excludedNotificationApps
+            notificationSeconds = try c.decodeIfPresent(Double.self, forKey: .notificationSeconds) ?? d.notificationSeconds
+        }
     }
 
     @Published public var values: Values {

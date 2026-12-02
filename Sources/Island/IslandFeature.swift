@@ -12,7 +12,13 @@ public final class IslandFeature: IsletFeature {
 
     public let settings: IslandSettings
     public let nowPlaying = NowPlayingCenter()
-    private lazy var manager = IslandManager(settings: settings, nowPlaying: nowPlaying)
+    public let inbox = NotificationInbox()
+    private lazy var manager = IslandManager(settings: settings, nowPlaying: nowPlaying, inbox: inbox)
+    private let mirror = NotificationMirror()
+    /// 앱 번들 ID → 그 앱의 마지막 배너 ID (누르면 그 배너를 열기).
+    private var lastBanner: [String: String] = [:]
+    private var installedApps: [InstalledApp] = []
+    private var permissionTimer: Timer?
     private let power = PowerMonitor()
     private let bluetooth = BluetoothMonitor()
     private let volume = VolumeMonitor()
@@ -24,8 +30,23 @@ public final class IslandFeature: IsletFeature {
         self.settings = settings ?? IslandSettings()
     }
 
+    /// 다른 앱 알림을 켜면 손쉬운 사용 권한이 필요하다 (설정 창 배너·점·칩).
+    public var requiredPermissions: [Permission] {
+        settings.values.showAppNotifications ? [.accessibility] : []
+    }
+
     public func start() {
         manager.start()
+        manager.onOpenApp = { [weak self] bid in self?.openNotificationApp(bid) }
+        mirror.onBanner = { [weak self] banner in self?.handle(banner) }
+        mirror.shouldHideNative = { [weak self] banner in
+            guard let self, self.settings.values.showAppNotifications, self.settings.values.hideSystemBanners else { return false }
+            return !self.isExcluded(self.source(of: banner))
+        }
+        Task.detached(priority: .utility) {
+            let apps = AppCatalog.scan()
+            await MainActor.run { [weak self] in self?.installedApps = apps }
+        }
         settings.onChange = { [weak self] in self?.applySettings() }
         eventObserver = NotificationCenter.default.addObserver(forName: IsletEvents.notification, object: nil, queue: .main) { [weak self] note in
             guard let event = IsletEvents.event(from: note) else { return }
@@ -52,6 +73,8 @@ public final class IslandFeature: IsletFeature {
     }
 
     public func stop() {
+        mirror.stop()
+        permissionTimer?.invalidate(); permissionTimer = nil
         manager.stop()
         nowPlaying.stop()
         power.stop(); bluetooth.stop(); volume.stop(); brightness.stop()
@@ -64,7 +87,66 @@ public final class IslandFeature: IsletFeature {
         AnyView(IslandSettingsView(settings: settings, nowPlaying: nowPlaying))
     }
 
+    // MARK: 다른 앱 알림
+
+    private func source(of banner: NotificationMirror.Banner) -> NotificationSourceResolver.App? {
+        NotificationSourceResolver.resolve(header: banner.appName, summary: banner.summary, title: banner.title,
+                                           among: NotificationSourceResolver.candidates(installed: installedApps))
+    }
+
+    private func isExcluded(_ app: NotificationSourceResolver.App?) -> Bool {
+        guard let app else { return false }
+        return settings.values.excludedNotificationApps.contains(app.bundleIdentifier)
+    }
+
+    private func handle(_ banner: NotificationMirror.Banner) {
+        guard settings.values.showAppNotifications else { return }
+        let app = source(of: banner)
+        guard !isExcluded(app) else {
+            NSLog("[Islet.Notifications] 제외한 앱: \(app?.bundleIdentifier ?? "")")
+            return
+        }
+        // Islet 자신의 알림은 다시 띄우지 않는다.
+        if app?.bundleIdentifier == Bundle.main.bundleIdentifier { return }
+        let appName = app?.name ?? banner.appName ?? banner.title
+        NSLog("[Islet.Notifications] 배너 → 아일랜드: \(app?.bundleIdentifier ?? "앱 알 수 없음")")
+        let item = NotificationInbox.Item(appName: appName, appBundleIdentifier: app?.bundleIdentifier,
+                                          title: banner.title, subtitle: banner.subtitle, body: banner.body)
+        inbox.add(item)
+        if let bid = app?.bundleIdentifier { lastBanner[bid] = banner.id }
+        IsletEvents.post(IsletEvent(kind: .appNotification, symbol: "app.badge.fill", title: banner.title,
+                                    detail: item.message.isEmpty ? nil : item.message,
+                                    appBundleIdentifier: app?.bundleIdentifier,
+                                    duration: settings.values.notificationSeconds))
+    }
+
+    /// 알림을 누르면: 배너가 아직 있으면 배너를 누른 것처럼(그 대화로), 아니면 앱을 연다.
+    private func openNotificationApp(_ bundleIdentifier: String) {
+        if let id = lastBanner[bundleIdentifier], mirror.press(bannerID: id) { return }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) else { return }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: config)
+    }
+
+    private func updateMirror() {
+        if settings.values.showAppNotifications {
+            mirror.start()
+            if !settings.values.hideSystemBanners { mirror.restoreNative() }
+            // 권한이 나중에 생기면 다시 붙는다.
+            if permissionTimer == nil {
+                permissionTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.mirror.retryIfNeeded() }
+                }
+            }
+        } else {
+            mirror.stop()
+            permissionTimer?.invalidate(); permissionTimer = nil
+        }
+    }
+
     private func applySettings() {
+        updateMirror()
         if settings.values.showMusic { nowPlaying.start() } else { nowPlaying.stop() }
         // 밝기는 폴링이므로 표시할 때만 돌린다.
         if settings.shows(.brightness) { brightness.start() } else { brightness.stop() }
@@ -79,7 +161,7 @@ struct IslandSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("맥북 내장(노치) 화면 상단 가운데에 노치를 감싸는 아일랜드를 띄웁니다. 마우스를 올리거나 클릭하면 음악 컨트롤이 펼쳐집니다. 외장 모니터는 기본으로 꺼져 있으며 아래에서 화면별로 켤 수 있습니다.")
+            Text("맥북 내장(노치) 화면 상단 가운데에 노치를 감싸는 아일랜드를 띄웁니다. 볼륨·밝기·충전·입력기·곡 변경·다른 앱 알림은 노치 양옆으로 넓어지며 잠깐 보이고(왼쪽: 아이콘, 오른쪽: 짧은 글), 마우스를 올리거나 클릭하면 아래로 펼쳐져 음악·도구·알림 탭이 나옵니다. 외장 모니터는 기본으로 꺼져 있으며 아래에서 화면별로 켤 수 있습니다.")
                 .foregroundStyle(.secondary)
 
             Form {
@@ -109,18 +191,59 @@ struct IslandSettingsView: View {
                         LabeledContent("지금 재생 중", value: [info.title, info.artist].compactMap { $0 }.joined(separator: " — "))
                     }
                 }
+                Section {
+                    Toggle(isOn: $settings.values.showAppNotifications) {
+                        Text("다른 앱 알림을 아일랜드에 표시")
+                        Text("카카오톡·Slack·메시지 등 화면에 뜨는 알림 배너를 읽어 노치 양옆에 앱 아이콘과 내용 한 줄로 보여 줍니다. 누르면 그 앱(대화)을 엽니다. 손쉬운 사용 권한이 필요합니다.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    if settings.values.showAppNotifications {
+                        Toggle(isOn: $settings.values.hideSystemBanners) {
+                            Text("시스템 배너는 숨기고 아일랜드에만 표시")
+                            Text("오른쪽 위 알림 배너를 화면 밖으로 치웁니다. 알림 센터 목록에는 그대로 남고, 알림 센터를 열면 원래대로 돌아옵니다. 제외한 앱은 숨기지 않습니다.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Stepper(value: $settings.values.notificationSeconds, in: 2...15, step: 1) {
+                            LabeledContent("표시 시간", value: "\(Int(settings.values.notificationSeconds))초")
+                        }
+                        LabeledContent("제외할 앱") {
+                            Button("앱 추가…") {
+                                for url in AppBundle.chooseApplications(prompt: "제외") {
+                                    if let bid = AppBundle.bundleIdentifier(at: url), !settings.values.excludedNotificationApps.contains(bid) {
+                                        settings.values.excludedNotificationApps.append(bid)
+                                    }
+                                }
+                            }
+                        }
+                        ForEach(settings.values.excludedNotificationApps, id: \.self) { bid in
+                            HStack {
+                                if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bid) {
+                                    Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 18, height: 18)
+                                    Text(AppCatalog.displayName(url))
+                                } else {
+                                    Text(bid)
+                                }
+                                Spacer()
+                                Button {
+                                    settings.values.excludedNotificationApps.removeAll { $0 == bid }
+                                } label: { Image(systemName: "minus.circle") }
+                                .buttonStyle(.borderless)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("다른 앱 알림")
+                } footer: {
+                    Text("알림 센터 데이터베이스는 읽지 않고, 화면에 뜬 배너만 읽어 이번 실행 동안 메모리에만 둡니다. 펼친 아일랜드의 '알림' 탭에서 다시 볼 수 있습니다. 미리보기를 끈 앱(예: 카카오톡 '내용 숨기기')은 배너에 보이는 문구만 표시됩니다.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Section("잠깐 표시할 이벤트") {
-                    ForEach(IsletEvent.Kind.allCases.filter { $0 != .general }, id: \.self) { kind in
+                    ForEach(IsletEvent.Kind.allCases.filter { $0 != .general && $0 != .appNotification }, id: \.self) { kind in
                         Toggle(kind.title, isOn: Binding(get: { settings.shows(kind) }, set: { settings.setShows($0, kind) }))
                     }
                     Button("테스트 이벤트 보내기") {
                         IsletEvents.post(IsletEvent(kind: .general, symbol: "sparkles", title: "Islet 아일랜드", detail: "이벤트가 이렇게 표시됩니다"))
                     }
-                }
-                Section {
-                    Text("다른 앱의 시스템 알림(메시지·메일 등)은 macOS 가 가로채는 공개 API 를 제공하지 않아 표시하지 않습니다. Islet 자체 이벤트와 시스템 상태 변화만 표시합니다.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
             .formStyle(.grouped)
@@ -138,17 +261,24 @@ struct IslandSettingsView: View {
 #if DEBUG
 public extension IslandFeature {
     /// 개발용 스냅샷: 노치 화면에서 펼친 아일랜드(지정한 탭)를 데스크톱 배경 위에 그린 뷰.
-    func snapshotView(tab: IslandTab) -> AnyView {
+    func snapshotView(tab: IslandTab, event: IsletEvent? = nil) -> AnyView {
         let geometry = IslandGeometry(screenFrame: CGRect(x: 0, y: 0, width: 1512, height: 982),
                                       notch: CGSize(width: 185, height: 32), menuBarHeight: 32, placement: .overMenuBar)
         let model = IslandViewModel(geometry: geometry, nowPlaying: nowPlaying)
-        model.mode = .expanded
-        model.tab = tab
+        model.inbox = inbox
+        if let event {
+            model.event = event
+            model.mode = IslandNotice.mode(for: event, collapsedHeight: geometry.collapsedHeight)
+        } else {
+            model.mode = .expanded
+            model.tab = tab
+        }
         return AnyView(ZStack(alignment: .top) {
             LinearGradient(colors: [Color(nsColor: .controlAccentColor).opacity(0.35), Color(nsColor: .windowBackgroundColor)],
                            startPoint: .top, endPoint: .bottom)
             Rectangle().fill(.bar).frame(height: 32)
             IslandView(model: model).frame(height: geometry.size(for: .expanded).height + 10)
+                .environment(\.colorScheme, .dark)
         })
     }
 }

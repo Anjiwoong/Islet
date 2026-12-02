@@ -57,11 +57,14 @@ final class IslandWindowController {
     let model: IslandViewModel
     private let panel: NSPanel
     private(set) var isPinned = false
+    /// 알림을 눌렀을 때 그 앱 열기 (관리자가 연결).
+    var onOpenApp: ((String) -> Void)?
     private var hiddenForFullscreen = false
 
-    init(screen: IslandScreen, placement: IslandPlacement, nowPlaying: NowPlayingCenter) {
+    init(screen: IslandScreen, placement: IslandPlacement, nowPlaying: NowPlayingCenter, inbox: NotificationInbox) {
         screenID = screen.id
         model = IslandViewModel(geometry: screen.geometry(placement: placement), nowPlaying: nowPlaying)
+        model.inbox = inbox
         panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -81,8 +84,12 @@ final class IslandWindowController {
     func layout() {
         let g = model.geometry
         let expanded = g.frame(for: .expanded)
-        let notification = g.frame(for: .notification)
+        let notification = g.frame(for: .notification(left: IslandGeometry.leftWingRange.upperBound, right: IslandGeometry.rightWingRange.upperBound))
         var frame = expanded.union(notification).insetBy(dx: -8, dy: -8)
+        // 내용은 창 가운데를 기준으로 그리므로(비대칭 날개는 offset), 창을 화면 가운데 기준 좌우 대칭으로 넓힌다.
+        let half = max(g.screenFrame.midX - frame.minX, frame.maxX - g.screenFrame.midX)
+        frame.origin.x = (g.screenFrame.midX - half).rounded(.down)
+        frame.size.width = (half * 2).rounded(.up)
         // 화면 위에 붙는 모양은 창 위쪽도 화면 맨 위에 정확히 맞춘다 (화면 밖으로 나가면 시스템이 밀어 내림).
         if g.attachedToTop { frame.origin.y = g.topY - frame.height + 8; frame.size.height -= 8 }
         panel.setFrame(frame, display: true)
@@ -105,7 +112,7 @@ final class IslandWindowController {
     }
 
     private func applyVisibility() {
-        let show = !hiddenForFullscreen && (!eventsOnly || model.mode == .notification)
+        let show = !hiddenForFullscreen && (!eventsOnly || model.mode.isNotification)
         if show { panel.orderFrontRegardless() } else { panel.orderOut(nil) }
     }
 
@@ -128,12 +135,12 @@ final class IslandWindowController {
     func show(_ event: IsletEvent) {
         guard !isExpanded, !hiddenForFullscreen else { return }
         model.event = event
-        model.mode = .notification
+        model.mode = IslandNotice.mode(for: event, collapsedHeight: model.geometry.collapsedHeight)
         applyVisibility()
     }
 
     func endNotification() {
-        guard model.mode == .notification else { return }
+        guard model.mode.isNotification else { return }
         restoreMode()
         if eventsOnly {
             // 접히는 애니메이션이 끝난 뒤 숨긴다.
@@ -150,6 +157,11 @@ final class IslandWindowController {
     }
 
     private func tapped() {
+        // 다른 앱 알림을 누르면 그 앱을 연다.
+        if model.mode.isNotification, let bid = model.event?.appBundleIdentifier {
+            onOpenApp?(bid)
+            return
+        }
         if isExpanded {
             isPinned = false
             restoreMode()
@@ -161,7 +173,8 @@ final class IslandWindowController {
 
     /// 펼칠 때 탭 고르기: 음악이 재생 중이면 음악, 아니면 도구.
     private func expand() {
-        model.tab = IslandTab.preferred(isPlaying: model.music?.isPlaying == true)
+        model.tab = IslandTab.preferred(isPlaying: model.music?.isPlaying == true,
+                                        recentAlert: model.inbox.hasRecentArrival())
         model.mode = .expanded
     }
 }
@@ -179,9 +192,22 @@ final class IslandManager {
     private var hoverWork: [String: DispatchWorkItem] = [:]
     private var currentEvent: IsletEvent?
 
-    init(settings: IslandSettings, nowPlaying: NowPlayingCenter) {
+    let inbox: NotificationInbox
+    /// 알림을 눌렀을 때 (번들 ID) — 기능이 연결.
+    var onOpenApp: ((String) -> Void)?
+
+    init(settings: IslandSettings, nowPlaying: NowPlayingCenter, inbox: NotificationInbox) {
         self.settings = settings
         self.nowPlaying = nowPlaying
+        self.inbox = inbox
+    }
+
+    private func openApp(_ bundleIdentifier: String) {
+        onOpenApp?(bundleIdentifier)
+        // 연 뒤에는 날개를 접는다.
+        notificationWork?.cancel()
+        controllers.values.forEach { $0.endNotification() }
+        currentEvent = nil
     }
 
     func start() {
@@ -233,7 +259,9 @@ final class IslandManager {
             if let controller = controllers[screen.id] {
                 controller.update(geometry: geometry)
             } else {
-                controllers[screen.id] = IslandWindowController(screen: screen, placement: settings.values.placement, nowPlaying: nowPlaying)
+                let controller = IslandWindowController(screen: screen, placement: settings.values.placement, nowPlaying: nowPlaying, inbox: inbox)
+                controller.onOpenApp = { [weak self] bid in self?.openApp(bid) }
+                controllers[screen.id] = controller
             }
             controllers[screen.id]?.model.showMusic = settings.values.showMusic
             controllers[screen.id]?.eventsOnly = plan.eventsOnlyID == screen.id
@@ -258,7 +286,7 @@ final class IslandManager {
             self?.currentEvent = nil
         }
         notificationWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (event.duration ?? 2.2), execute: work)
     }
 
     private func updateFullscreen() {
