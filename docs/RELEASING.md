@@ -9,7 +9,7 @@ GitHub 의 **최신 릴리스에 올린 `appcast.xml`** 을 읽고, 새 버전�
   SUPublicEDKey = EdDSA 공개키 (저장소에 커밋됨)
 
 GitHub 릴리스 vX.Y.Z
-  Islet-X.Y.Z.zip   ← 빌드한 앱 (같은 인증서로 서명)
+  Islet.zip         ← 빌드한 앱 (같은 인증서로 서명). 이름은 늘 같고 버전은 태그 경로로 구분
   appcast.xml       ← 저장소 루트의 appcast.xml 과 같은 파일 (지금까지의 모든 버전 + EdDSA 서명)
 ```
 
@@ -37,18 +37,18 @@ $SPARKLE_BIN/generate_keys --account com.islet.app      # 없으면 새로 만�
 
 ```sh
 git switch main && git pull
-scripts/release.sh 1.1.0 --notes notes/1.1.0.md     # 노트를 빼면 GitHub 가 자동으로 만든 노트를 씀
+scripts/release.sh 1.2.0 --notes docs/release-notes/1.2.0.md   # 노트를 빼면 GitHub 가 자동으로 만든 노트를 씀
 ```
 
 스크립트가 하는 일:
 
 1. `Resources/Info.plist` 버전 올리기 (`CFBundleShortVersionString` = 1.1.0, `CFBundleVersion` = 지금 값 + 1)
 2. `scripts/build-app.sh release` 로 빌드·서명 (Sparkle.framework 포함)
-3. `dist/Islet-1.1.0.zip` 만들기 (`ditto -c -k --keepParent`)
+3. `dist/Islet.zip` 만들기 (`ditto -c -k --keepParent`)
 4. `sign_update` 로 EdDSA 서명 (키체인의 개인키 사용)
 5. `appcast.xml` 맨 위에 새 항목 추가 (`scripts/appcast.py`, 릴리스 노트는 업데이트 창에 표시)
 6. Info.plist·appcast.xml 커밋, `v1.1.0` 태그, `git push origin main v1.1.0`
-7. `gh release create v1.1.0 dist/Islet-1.1.0.zip appcast.xml`
+7. `gh release create v1.1.0 dist/Islet.zip appcast.xml`
 
 필요한 것: 깨끗한 작업 트리, `main` 브랜치, `gh auth login`, 키체인의 EdDSA 키.
 
@@ -67,7 +67,7 @@ APPCAST=$T/server/appcast.xml DOWNLOAD_BASE=http://127.0.0.1:8765 scripts/releas
 ditto build.noindex/Islet.app $T/Islet.app
 # 2) 새 버전 만들기 → 서버 폴더로
 APPCAST=$T/server/appcast.xml DOWNLOAD_BASE=http://127.0.0.1:8765 scripts/release.sh 1.0.2 --build 102 --dry-run
-cp dist/Islet-1.0.2.zip $T/server/
+cp dist/Islet.zip $T/server/
 # 3) 로컬 서버 + 피드 바꾸기 (설치 중인 Islet 은 먼저 종료)
 (cd $T/server && python3 -m http.server 8765 --bind 127.0.0.1 &)
 defaults write com.islet.app IsletUpdateFeedURL http://127.0.0.1:8765/appcast.xml

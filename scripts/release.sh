@@ -73,7 +73,8 @@ echo "▶ Islet $VERSION ($BUILD)"
 
 # 3) zip (Sparkle 이 풀어서 설치한다. ditto 로 만들어야 심볼릭 링크·확장 속성이 보존된다)
 DIST="$ROOT/dist"
-ZIP="$DIST/Islet-$VERSION.zip"
+# 파일 이름은 늘 Islet.zip (README 의 releases/latest/download/Islet.zip 링크가 항상 최신 버전을 가리키게). 버전은 태그 경로로 구분된다.
+ZIP="$DIST/Islet.zip"
 mkdir -p "$DIST"
 rm -f "$ZIP"
 ditto -c -k --sequesterRsrc --keepParent "$ROOT/build.noindex/Islet.app" "$ZIP"
@@ -86,7 +87,7 @@ LENGTH="$(sed -n 's/.*length="\([^"]*\)".*/\1/p' <<<"$SIGN_OUTPUT")"
 
 # 5) appcast 갱신
 python3 "$ROOT/scripts/appcast.py" --appcast "$APPCAST" --version "$VERSION" --build "$BUILD" \
-  --url "$DOWNLOAD_BASE/Islet-$VERSION.zip" --length "$LENGTH" --signature "$SIGNATURE" \
+  --url "$DOWNLOAD_BASE/Islet.zip" --length "$LENGTH" --signature "$SIGNATURE" \
   --notes-url "https://github.com/$REPO/releases/tag/$TAG" ${NOTES:+--notes-file "$NOTES"}
 
 if [ "$DRY_RUN" = 1 ]; then

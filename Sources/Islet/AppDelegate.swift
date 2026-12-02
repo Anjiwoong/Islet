@@ -236,7 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ("notice-power", IsletEvent(kind: .power, symbol: "battery.100.bolt", title: "충전 중", detail: "85%")),
         ]
         for (name, event) in events {
-            Snapshot.render(island.snapshotView(tab: .music, event: event), size: CGSize(width: 640, height: 240), name: name, to: dir, titled: false)
+            Snapshot.render(island.snapshotView(tab: .music, event: event), size: CGSize(width: 1100, height: 240), name: name, to: dir, titled: false)
         }
         Snapshot.render(island.snapshotView(tab: nil, inbox: demoInbox), size: CGSize(width: 700, height: 240), name: "island-unread", to: dir, titled: false)
         Snapshot.render(island.snapshotView(tab: .alerts, inbox: demoInbox), size: CGSize(width: 700, height: 240), name: "island-alerts", to: dir, titled: false)
@@ -258,7 +258,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         demoHistory.add(.files(["/System/Applications/Calculator.app"], source: "com.apple.finder", date: now.addingTimeInterval(-3600 * 26)))
         demoHistory.add(.text("https://github.com/Anjiwoong/Islet", source: "com.apple.Safari", date: now.addingTimeInterval(-3600 * 3)))
         demoHistory.add(.text("회의 시간: 목요일 오후 3시, 3층 대회의실", source: "com.apple.Notes", date: now.addingTimeInterval(-1800)))
-        demoHistory.add(.text("brew install --cask islet", source: "com.apple.Terminal", date: now.addingTimeInterval(-240)))
+        demoHistory.add(.text("swift build -c release", source: "com.apple.Terminal", date: now.addingTimeInterval(-240)))
         demoHistory.add(.text("안녕하세요! 보내 주신 시안 잘 받았습니다.\n내일 오전까지 의견 정리해서 드릴게요.", source: "com.apple.mail", date: now.addingTimeInterval(-60)))
         if let first = demoHistory.items.last { demoHistory.togglePin(first.id) }
         Snapshot.render(ClipboardFeature.snapshotView(history: demoHistory), size: CGSize(width: 460, height: 500), name: "clipboard-popup", to: dir, titled: false)
@@ -266,7 +266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 보관함: 파일 몇 개를 담은 임시 보관함으로 (실제 보관함은 건드리지 않음).
         let shelfDir = FileManager.default.temporaryDirectory.appendingPathComponent("islet-snapshot-shelf-\(UUID().uuidString)")
         let demoShelf = ShelfStore(directory: shelfDir.appendingPathComponent("store"))
-        let demoFiles = ["회의록.txt", "디자인 시안.png", "견적서.pdf", "발표 자료.key", "로고.svg"].map { shelfDir.appendingPathComponent($0) }
+        let demoFiles = ["회의록.txt", "디자인 시안.png", "견적서.rtf", "발표 자료.key", "로고.svg"].map { shelfDir.appendingPathComponent($0) }
         try? FileManager.default.createDirectory(at: shelfDir, withIntermediateDirectories: true)
         demoFiles.forEach { FileManager.default.createFile(atPath: $0.path, contents: Data("islet".utf8)) }
         Snapshot.render(island.snapshotView(tab: .shelf, shelf: ShelfStore(directory: shelfDir.appendingPathComponent("empty")), dropTargeted: true),
