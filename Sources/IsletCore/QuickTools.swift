@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 /// 메뉴바 패널과 아일랜드 '도구' 탭이 함께 쓰는 빠른 실행 상태·동작.
 ///
@@ -56,6 +57,10 @@ public final class QuickTools: ObservableObject {
     public var onOpenShelf: () -> Void = {}
     /// 아일랜드 도구 탭의 '시스템 상태' 타일: 아일랜드를 시스템 화면으로.
     public var onShowSystemStatus: () -> Void = {}
+    /// 앱별 볼륨 목록 뷰 (앱별 볼륨 기능이 연결, 인자: 아일랜드처럼 검은 바탕인지).
+    public var makeAppVolumeView: ((Bool) -> AnyView)?
+    /// 아일랜드를 음악 화면의 앱별 볼륨으로.
+    public var onShowAppVolume: () -> Void = {}
     /// 기능 화면을 열 때 패널을 닫는 등 앱이 끼워 넣을 일.
     public var onWillNavigate: () -> Void = {}
 

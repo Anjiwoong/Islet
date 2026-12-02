@@ -16,6 +16,8 @@ final class IslandViewModel: ObservableObject {
     @Published var shelfEnabled = true
     /// 파일을 끌어 노치 위에 올려 둔 동안 true (드롭 영역 표시).
     @Published var isDropTargeted = false
+    /// 음악 화면에서 앱별 볼륨 목록을 펼쳤는지.
+    @Published var showAppVolume = false
     /// 스크린샷 미리보기 사용 (설정).
     @Published var screenshotsEnabled = true
     /// 설정 미리보기: 탭 전환만 되고 타일·버튼은 동작하지 않는다. 담긴 것이 없어도 켠 화면 버튼을 모두 보여 준다.
@@ -353,6 +355,34 @@ struct IslandView: View {
 
     @ViewBuilder
     private var musicTab: some View {
+        if model.showAppVolume, let make = model.tools.makeAppVolumeView {
+            HStack(alignment: .top, spacing: 8) {
+                ScrollView(.vertical, showsIndicators: false) { make(true) }
+                Button { model.showAppVolume = false } label: {
+                    Image(systemName: "music.note").font(.system(size: 11, weight: .semibold))
+                        .frame(width: 26, height: 26).background(Color.white.opacity(0.14), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help("재생 중인 곡으로")
+            }
+        } else {
+            musicPlayer
+                .overlay(alignment: .bottomTrailing) {
+                    if model.tools.makeAppVolumeView != nil {
+                        Button { model.showAppVolume = true } label: {
+                            Image(systemName: "slider.horizontal.3").font(.system(size: 10.5, weight: .semibold))
+                                .frame(width: 22, height: 22).background(Color.white.opacity(0.12), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("앱별 볼륨")
+                        .offset(x: 6, y: 6)
+                    }
+                }
+        }
+    }
+
+    @ViewBuilder
+    private var musicPlayer: some View {
         if let music = model.music {
             // 넓고 얕게: 앨범 아트 | 제목·가수·진행 막대 | 재생 버튼
             HStack(spacing: 14) {

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 메뉴바 패널·아일랜드 도구 탭에 놓을 수 있는 타일.
 public enum QuickTile: String, Codable, CaseIterable, Sendable {
-    case keepAwake, clipboard, shelf, keyboardClean, inputSource, uninstaller, appSettings, settings, systemStatus
+    case keepAwake, clipboard, shelf, keyboardClean, inputSource, uninstaller, appSettings, settings, systemStatus, appVolume
 
     public var title: String {
         switch self {
@@ -15,6 +15,7 @@ public enum QuickTile: String, Codable, CaseIterable, Sendable {
         case .appSettings: "앱별 설정"
         case .settings: "설정"
         case .systemStatus: "시스템 상태"
+        case .appVolume: "앱별 볼륨"
         }
     }
 
@@ -29,6 +30,7 @@ public enum QuickTile: String, Codable, CaseIterable, Sendable {
         case .appSettings: "앱별 단축키·입력기 설정 열기"
         case .settings: "Islet 설정 열기"
         case .systemStatus: "CPU·메모리·네트워크·디스크·배터리 (열었을 때만 측정)"
+        case .appVolume: "재생 중인 앱마다 볼륨·음소거"
         }
     }
 
@@ -43,6 +45,7 @@ public enum QuickTile: String, Codable, CaseIterable, Sendable {
         case .appSettings: "square.grid.2x2"
         case .settings: "gearshape.fill"
         case .systemStatus: "gauge.with.dots.needle.67percent"
+        case .appVolume: "speaker.wave.2.circle.fill"
         }
     }
 
@@ -57,6 +60,7 @@ public enum QuickTile: String, Codable, CaseIterable, Sendable {
         case .appSettings: .blue
         case .settings: .gray
         case .systemStatus: .green
+        case .appVolume: .pink
         }
     }
 
@@ -65,7 +69,7 @@ public enum QuickTile: String, Codable, CaseIterable, Sendable {
                                                       .systemStatus]
     /// 메뉴바 패널에 놓을 수 있는 타일 (설정·업데이트 확인·종료는 패널 아래 줄에 항상 있다).
     public static let panelCandidates: [QuickTile] = [.keepAwake, .clipboard, .shelf, .keyboardClean, .inputSource, .uninstaller, .appSettings,
-                                                      .systemStatus]
+                                                      .systemStatus, .appVolume]
 }
 
 /// 펼친 아일랜드의 화면. 펼친 패널 둘레에 동그란 버튼으로 놓이며, 눌러서 패널 안 화면을 바꾼다.
@@ -201,7 +205,8 @@ public final class QuickLayoutStore: ObservableObject {
             panelTiles: LayoutList([.init(id: .keepAwake, enabled: true), .init(id: .clipboard, enabled: true),
                                     .init(id: .shelf, enabled: true), .init(id: .keyboardClean, enabled: true),
                                     .init(id: .inputSource, enabled: false), .init(id: .uninstaller, enabled: false),
-                                    .init(id: .appSettings, enabled: false), .init(id: .systemStatus, enabled: false)]),
+                                    .init(id: .appSettings, enabled: false), .init(id: .systemStatus, enabled: false),
+                                    .init(id: .appVolume, enabled: false)]),
             islandTabs: LayoutList([.init(id: .music, enabled: true), .init(id: .tools, enabled: true), .init(id: .shelf, enabled: true),
                                     .init(id: .screenshots, enabled: true), .init(id: .alerts, enabled: true),
                                     .init(id: .system, enabled: false)]))

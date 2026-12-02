@@ -134,6 +134,7 @@ struct MenuBarPanel: View {
     @ObservedObject var layout = QuickLayoutStore.shared
     /// '시스템 상태' 타일을 눌러 펼쳤을 때만 측정·표시.
     @State private var showSystem = false
+    @State private var showAppVolume = false
 
     var body: some View {
         VStack(spacing: 8) {
@@ -147,6 +148,10 @@ struct MenuBarPanel: View {
                         if tiles.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
                     }
                 }
+            }
+            if showAppVolume && layout.values.panelTiles.isEnabled(.appVolume), let make = tools.makeAppVolumeView {
+                Tile { make(false) }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
             if showSystem && layout.values.panelTiles.isEnabled(.systemStatus) {
                 SystemStatsView(style: .panel)
@@ -190,6 +195,10 @@ struct MenuBarPanel: View {
             mediumTile(tile, subtitle: "단축키·입력기") { tools.openSettings(page: "apps") }
         case .settings:
             mediumTile(tile, subtitle: "Islet 설정") { tools.openSettings() }
+        case .appVolume:
+            mediumTile(tile, subtitle: showAppVolume ? "눌러서 닫기" : "눌러서 보기", active: showAppVolume) {
+                withAnimation(.easeInOut(duration: 0.18)) { showAppVolume.toggle() }
+            }
         case .systemStatus:
             mediumTile(tile, subtitle: showSystem ? "눌러서 닫기" : "눌러서 보기", active: showSystem) {
                 withAnimation(.easeInOut(duration: 0.18)) { showSystem.toggle() }
