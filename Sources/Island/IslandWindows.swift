@@ -36,17 +36,68 @@ struct IslandScreen {
         return IslandGeometry(screenFrame: screen.frame, notch: notchSize, menuBarHeight: height, placement: placement)
     }
 
-    /// 이 화면에서 전체화면 앱이 앞에 있는지 (화면 전체 크기의 일반 레벨 창이 보이면 전체화면으로 본다).
+    /// 이 화면에서 전체화면 앱이 앞에 있는지 (화면 전체 크기, 또는 노치 화면에서 노치 띠 아래 전체를 덮는 일반 레벨 창).
     func isShowingFullscreenApp(windows: [[String: Any]], primaryHeight: CGFloat, ownPID: pid_t) -> Bool {
         let f = screen.frame
         let cgFrame = CGRect(x: f.minX, y: primaryHeight - f.maxY, width: f.width, height: f.height)
+        let topBand = (notchSize?.height, menuBarHeight)
         return windows.contains { info in
             guard (info[kCGWindowLayer as String] as? Int) == 0,
-                  (info[kCGWindowOwnerPID as String] as? pid_t) != ownPID,
+                  let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid != ownPID,
                   let dict = info[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: dict) else { return false }
-            return abs(bounds.minX - cgFrame.minX) < 1 && abs(bounds.minY - cgFrame.minY) < 1
-                && abs(bounds.width - cgFrame.width) < 1 && abs(bounds.height - cgFrame.height) < 1
+            let match = IslandFullscreen.match(window: bounds, screen: cgFrame, notchHeight: topBand.0, menuBarHeight: topBand.1)
+            // 노치 띠 아래만 덮는 창은 최대화한 일반 창(Dock 가림)과 모양이 같아, 그때만 손쉬운 사용으로 전체 화면인지 묻는다.
+            return IslandFullscreen.isFullscreen(match, axFullScreen: match == .belowNotch ? IslandFullscreen.appHasFullScreenWindow(pid: pid) : nil)
+        }
+    }
+}
+
+/// 전체 화면 앱 판별 (순수 로직 — 테스트 대상).
+///
+/// 노치가 있는 화면에서 전체 화면 앱 창은 보통 노치 띠(메뉴바 높이)를 비우고 그 아래만 덮는다.
+/// 화면 전체 크기만 찾으면 바로 그 노치 화면에서 전체 화면을 놓친다.
+enum IslandFullscreen {
+    enum Match: Equatable {
+        case none
+        /// 화면 전체를 덮는다.
+        case fullScreen
+        /// 노치 띠 아래 전체를 덮는다 (노치 화면의 전체 화면, 또는 Dock 을 가린 채 최대화한 창).
+        case belowNotch
+    }
+
+    static func match(window: CGRect, screen: CGRect, notchHeight: CGFloat?, menuBarHeight: CGFloat) -> Match {
+        let tolerance: CGFloat = 1
+        guard abs(window.minX - screen.minX) < tolerance, abs(window.width - screen.width) < tolerance,
+              abs(window.maxY - screen.maxY) < tolerance else { return .none }
+        let top = window.minY - screen.minY
+        if abs(top) < tolerance { return .fullScreen }
+        guard let notchHeight, notchHeight > 0 else { return .none }
+        let band = [notchHeight, menuBarHeight].filter { $0 > 0 }
+        guard let low = band.min(), let high = band.max() else { return .none }
+        return top >= low - tolerance && top <= high + tolerance ? .belowNotch : .none
+    }
+
+    /// - Parameter axFullScreen: 손쉬운 사용으로 확인한 결과 (권한이 없거나 묻지 못하면 nil → 전체 화면으로 본다).
+    static func isFullscreen(_ match: Match, axFullScreen: Bool?) -> Bool {
+        switch match {
+        case .none: false
+        case .fullScreen: true
+        case .belowNotch: axFullScreen ?? true
+        }
+    }
+
+    /// 이 앱의 창 중 전체 화면(AXFullScreen)인 것이 있는지. 손쉬운 사용 권한이 없거나 답이 없으면 nil.
+    static func appHasFullScreenWindow(pid: pid_t) -> Bool? {
+        guard AXIsProcessTrusted() else { return nil }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.25)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
+              let windows = value as? [AXUIElement] else { return nil }
+        return windows.contains { window in
+            var flag: CFTypeRef?
+            return AXUIElementCopyAttributeValue(window, "AXFullScreen" as CFString, &flag) == .success && (flag as? Bool) == true
         }
     }
 }
@@ -82,7 +133,7 @@ final class IslandWindowController {
         panel.hasShadow = false
         // 메뉴바(24)·상태 아이템 위, 메뉴(101) 아래.
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        panel.collectionBehavior = IslandSpaces.collectionBehavior
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.isMovable = false
@@ -178,8 +229,23 @@ final class IslandWindowController {
     }
 
     private func applyVisibility() {
-        let show = !hiddenForFullscreen && (!eventsOnly || model.mode.isNotification)
-        if show { panel.orderFrontRegardless() } else { panel.orderOut(nil) }
+        let show = IslandSpaces.shouldShow(hiddenForFullscreen: hiddenForFullscreen, eventsOnly: eventsOnly, isNotification: model.mode.isNotification)
+        switch IslandSpaces.presentation(shouldShow: show, isVisible: panel.isVisible, isOnActiveSpace: panel.isOnActiveSpace) {
+        case .hide:
+            panel.orderOut(nil)
+        case .show:
+            panel.alphaValue = 1
+            panel.orderFrontRegardless()
+        case .bringToActiveSpace:
+            // 창은 Space 전환 때 이전 Space 와 함께 밀려 나간다. 새 Space 로 데려와 짧게 나타나게 한다.
+            panel.orderOut(nil)
+            panel.alphaValue = 0
+            panel.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = IslandSpaces.fadeInDuration
+                panel.animator().alphaValue = 1
+            }
+        }
     }
 
     func close() { panel.orderOut(nil) }
@@ -533,6 +599,36 @@ final class IslandManager {
         }
         hoverWork[id] = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: work)
+    }
+}
+
+/// 아일랜드 창과 Space(데스크톱·전체 화면 앱) 전환 (순수 로직 — 테스트 대상).
+///
+/// 모든 Space 에 붙는 창(`.canJoinAllSpaces`)은 세 손가락 스와이프·⌃←/⌃→ 로 넘기는 애니메이션 동안에도 제자리에 떠 있다.
+/// 그래서 창을 지금 Space 하나에만 두고(`.moveToActiveSpace`) 전환 애니메이션 때 이전 Space 와 함께 밀려 나가게 한 뒤,
+/// Space 가 바뀌었다는 알림이 오면 새 Space 의 전체 화면 여부를 확인하고 그 Space 로 데려온다.
+/// 넘기다 취소하면 창은 원래 Space 에 그대로 있으므로 함께 되돌아온다. 이벤트 감시·폴링이 따로 필요 없다.
+enum IslandSpaces {
+    /// `.stationary`: Mission Control 에서 창이 움직이지 않게. `.fullScreenAuxiliary`: 전체 화면 Space 에도 올 수 있게.
+    static let collectionBehavior: NSWindow.CollectionBehavior = [.moveToActiveSpace, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+    static let fadeInDuration: TimeInterval = 0.18
+
+    enum Presentation: Equatable {
+        case hide
+        /// 지금 Space 에 그대로 띄운다 (이미 보이면 앞으로만).
+        case show
+        /// 다른 Space 에 남아 있는 창을 지금 Space 로 데려와 나타나게.
+        case bringToActiveSpace
+    }
+
+    /// 띄울지: 전체 화면이라 숨긴 게 아니고, 이벤트 전용 화면이면 날개를 보이는 중일 때만.
+    static func shouldShow(hiddenForFullscreen: Bool, eventsOnly: Bool, isNotification: Bool) -> Bool {
+        !hiddenForFullscreen && (!eventsOnly || isNotification)
+    }
+
+    static func presentation(shouldShow: Bool, isVisible: Bool, isOnActiveSpace: Bool) -> Presentation {
+        guard shouldShow else { return .hide }
+        return isVisible && !isOnActiveSpace ? .bringToActiveSpace : .show
     }
 }
 

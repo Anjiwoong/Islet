@@ -478,3 +478,72 @@ final class IdlePollingTests: XCTestCase {
         s.apply(.sessionBecameActive); XCTAssertTrue(s.isActive)
     }
 }
+
+final class IslandSpacesTests: XCTestCase {
+    func testWindowBelongsToOneSpaceSoItSlidesAwayDuringSpaceSwitch() {
+        let behavior = IslandSpaces.collectionBehavior
+        // 모든 Space 에 붙으면 전환 애니메이션 동안 제자리에 남는다.
+        XCTAssertFalse(behavior.contains(.canJoinAllSpaces))
+        XCTAssertTrue(behavior.contains(.moveToActiveSpace))
+        XCTAssertTrue(behavior.contains(.fullScreenAuxiliary))
+        XCTAssertTrue(behavior.contains(.stationary))
+        XCTAssertTrue(behavior.contains(.ignoresCycle))
+    }
+
+    func testShouldShow() {
+        XCTAssertTrue(IslandSpaces.shouldShow(hiddenForFullscreen: false, eventsOnly: false, isNotification: false))
+        XCTAssertFalse(IslandSpaces.shouldShow(hiddenForFullscreen: true, eventsOnly: false, isNotification: true))
+        XCTAssertFalse(IslandSpaces.shouldShow(hiddenForFullscreen: false, eventsOnly: true, isNotification: false))
+        XCTAssertTrue(IslandSpaces.shouldShow(hiddenForFullscreen: false, eventsOnly: true, isNotification: true))
+    }
+
+    func testPresentationAfterSpaceChange() {
+        // 새 Space 로 넘어간 뒤 이전 Space 에 남은 창은 데려온다.
+        XCTAssertEqual(IslandSpaces.presentation(shouldShow: true, isVisible: true, isOnActiveSpace: false), .bringToActiveSpace)
+        // 넘기다 취소했거나 Space 가 그대로면 그대로 둔다.
+        XCTAssertEqual(IslandSpaces.presentation(shouldShow: true, isVisible: true, isOnActiveSpace: true), .show)
+        // 숨겨 둔 창(전체 화면에서 돌아옴·이벤트 전용)은 바로 띄운다.
+        XCTAssertEqual(IslandSpaces.presentation(shouldShow: true, isVisible: false, isOnActiveSpace: false), .show)
+        // 전체 화면 Space 로 넘어가면 숨긴다.
+        XCTAssertEqual(IslandSpaces.presentation(shouldShow: false, isVisible: true, isOnActiveSpace: false), .hide)
+        XCTAssertEqual(IslandSpaces.presentation(shouldShow: false, isVisible: true, isOnActiveSpace: true), .hide)
+    }
+}
+
+final class IslandFullscreenTests: XCTestCase {
+    // 실제 측정값: 내장 화면 1800×1169 (CG 좌표 y 271), 노치 38, 메뉴바 39. 전체 화면 앱 창은 y 310, 높이 1130.
+    let screen = CGRect(x: -5000, y: 271, width: 1800, height: 1169)
+
+    func testWindowBelowNotchBandOnNotchScreen() {
+        let window = CGRect(x: -5000, y: 310, width: 1800, height: 1130)
+        XCTAssertEqual(IslandFullscreen.match(window: window, screen: screen, notchHeight: 38, menuBarHeight: 39), .belowNotch)
+        // 노치가 없는 화면에서는 같은 모양(메뉴바 아래 최대화 창)을 전체 화면으로 보지 않는다.
+        XCTAssertEqual(IslandFullscreen.match(window: window, screen: screen, notchHeight: nil, menuBarHeight: 39), .none)
+    }
+
+    func testWholeScreenWindow() {
+        XCTAssertEqual(IslandFullscreen.match(window: screen, screen: screen, notchHeight: 38, menuBarHeight: 39), .fullScreen)
+        XCTAssertEqual(IslandFullscreen.match(window: screen, screen: screen, notchHeight: nil, menuBarHeight: 25), .fullScreen)
+    }
+
+    func testOtherWindowsDoNotMatch() {
+        // 전체 화면 앱의 제목 막대 창 (높이 32).
+        XCTAssertEqual(IslandFullscreen.match(window: CGRect(x: -5000, y: 310, width: 1800, height: 32), screen: screen, notchHeight: 38, menuBarHeight: 39), .none)
+        // Dock 위에서 끝나는 최대화 창.
+        XCTAssertEqual(IslandFullscreen.match(window: CGRect(x: -5000, y: 310, width: 1800, height: 1060), screen: screen, notchHeight: 38, menuBarHeight: 39), .none)
+        // 폭이 좁은 창.
+        XCTAssertEqual(IslandFullscreen.match(window: CGRect(x: -4900, y: 310, width: 1600, height: 1130), screen: screen, notchHeight: 38, menuBarHeight: 39), .none)
+        // 노치 띠보다 훨씬 아래에서 시작.
+        XCTAssertEqual(IslandFullscreen.match(window: CGRect(x: -5000, y: 371, width: 1800, height: 1069), screen: screen, notchHeight: 38, menuBarHeight: 39), .none)
+    }
+
+    func testDecision() {
+        XCTAssertFalse(IslandFullscreen.isFullscreen(.none, axFullScreen: nil))
+        XCTAssertTrue(IslandFullscreen.isFullscreen(.fullScreen, axFullScreen: nil))
+        XCTAssertTrue(IslandFullscreen.isFullscreen(.belowNotch, axFullScreen: true))
+        // 최대화한 일반 창 (Dock 가림): 손쉬운 사용으로 아니라고 확인되면 숨기지 않는다.
+        XCTAssertFalse(IslandFullscreen.isFullscreen(.belowNotch, axFullScreen: false))
+        // 권한이 없으면 전체 화면으로 본다.
+        XCTAssertTrue(IslandFullscreen.isFullscreen(.belowNotch, axFullScreen: nil))
+    }
+}
