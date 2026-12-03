@@ -1,7 +1,7 @@
 import SwiftUI
 import IsletCore
 
-/// 단축키 앱 실행기 (Raycast 의 Hotkey 대체).
+/// 단축키 앱 실행기: 전역 단축키로 지정한 앱을 열거나 앞으로 가져온다.
 @MainActor
 public final class LauncherFeature: IsletFeature {
     public let id = "launcher"

@@ -2,7 +2,7 @@ import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
 
-/// ⌘Tab 을 가로채는 CGEventTap (AltTab 과 같은 방식: 세션 탭 · 맨 앞 삽입).
+/// ⌘Tab 을 가로채는 CGEventTap (세션 탭 · 맨 앞 삽입).
 ///
 /// ⌘Tab 키다운을 삼켜 macOS 기본 앱 전환기가 뜨지 않게 하고, 스위처가 열려 있는 동안에는
 /// ⌘ 를 누른 채 누르는 Tab/⇧Tab/`/방향키/Esc/↩ 도 삼켜서 스위처 조작으로 쓴다.

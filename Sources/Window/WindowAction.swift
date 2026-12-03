@@ -2,7 +2,7 @@ import Carbon.HIToolbox
 import CoreGraphics
 import IsletCore
 
-/// 윈도우 정렬 동작 (Magnet 의 정렬 목록과 같게 구성).
+/// 윈도우 정렬 동작: 절반·사분면·3분할·4분할·6분할·최대화·가운데·다른 화면으로.
 /// rawValue 는 설정 저장 키이므로 바꾸지 않는다.
 public enum WindowAction: String, CaseIterable, Codable, Identifiable, Sendable {
     // 절반
@@ -149,7 +149,7 @@ public enum WindowAction: String, CaseIterable, Codable, Identifiable, Sendable 
         }
     }
 
-    /// Magnet 기본 단축키. Magnet 에서 기본값이 없는 정렬은 nil (설정에서 지정).
+    /// 기본 단축키 (⌃⌥ + 방향키·문자). 기본값이 없는 정렬은 nil (설정에서 지정).
     public var defaultCombo: KeyCombo? {
         let co = UInt32(controlKey | optionKey)
         let coc = co | UInt32(cmdKey)

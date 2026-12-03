@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import IsletCore
 
-/// 잠자기 방지 (Amphetamine/Caffeine 대체). 메뉴바 메뉴에서 켜고 끈다.
+/// 잠자기 방지: 정한 시간 동안 맥과 화면이 잠들지 않게 한다. 메뉴바 메뉴에서 켜고 끈다.
 @MainActor
 public final class KeepAwakeFeature: NSObject, IsletFeature {
     public let id = "keepAwake"

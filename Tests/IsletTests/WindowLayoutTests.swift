@@ -83,7 +83,7 @@ final class WindowShortcutStoreTests: XCTestCase {
         XCTAssertEqual(store.combo(for: .maximize)?.displayString, "⌃⌥↩")
         XCTAssertEqual(store.combo(for: .center)?.displayString, "⌃⌥C")
         XCTAssertEqual(store.combo(for: .nextDisplay)?.displayString, "⌃⌥⌘→")
-        XCTAssertNil(store.combo(for: .firstFourth)) // Magnet 에 기본값이 없는 정렬
+        XCTAssertNil(store.combo(for: .firstFourth)) // 기본 단축키가 없는 정렬
         // 기본값끼리 겹치지 않아야 한다.
         let defaults = WindowAction.allCases.compactMap(\.defaultCombo)
         XCTAssertEqual(Set(defaults).count, defaults.count)
@@ -107,11 +107,11 @@ final class WindowShortcutStoreTests: XCTestCase {
     }
 }
 
-final class MagnetLayoutTests: XCTestCase {
+final class WindowActionLayoutTests: XCTestCase {
     let screen = CGRect(x: 0, y: 25, width: 1440, height: 875)
     let window = CGRect(x: 100, y: 100, width: 800, height: 600)
 
-    func testMagnetDefaultShortcuts() {
+    func testDefaultShortcuts() {
         let expected: [WindowAction: String] = [
             .leftHalf: "⌃⌥←", .rightHalf: "⌃⌥→", .topHalf: "⌃⌥↑", .bottomHalf: "⌃⌥↓",
             .topLeftQuarter: "⌃⌥U", .topRightQuarter: "⌃⌥I", .bottomLeftQuarter: "⌃⌥J", .bottomRightQuarter: "⌃⌥K",

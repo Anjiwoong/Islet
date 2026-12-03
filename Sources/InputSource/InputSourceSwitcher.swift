@@ -10,7 +10,7 @@ import IsletCore
 ///  1. CJKV 대상이면 먼저 ASCII 레이아웃(ABC 등)을 선택한 뒤 대상 입력기를 선택한다.
 ///  2. 잠시 후 실제 현재 입력기를 확인해 다르면 한 번 더 선택한다.
 ///  3. (강화 모드) Islet 의 보이지 않는 1px 패널로 키 포커스를 잠깐 가져왔다가
-///     원래 앱에 돌려줘서 시스템이 입력기 변경을 앱에 다시 적용하게 한다 (macism 방식).
+///     원래 앱에 돌려줘서 시스템이 입력기 변경을 앱에 다시 적용하게 한다 (키 포커스 왕복).
 @MainActor
 final class InputSourceSwitcher {
     private var focusPanel: NSPanel?

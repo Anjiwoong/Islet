@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import IsletCore
 
-/// 윈도우 정렬 (Magnet 대체). 단축키·메뉴·드래그 스냅으로 창을 정렬한다.
+/// 윈도우 정렬: 단축키·메뉴·드래그 스냅으로 창을 정렬한다.
 @MainActor
 public final class WindowFeature: NSObject, IsletFeature {
     public let id = "window"

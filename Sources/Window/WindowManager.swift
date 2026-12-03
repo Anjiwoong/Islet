@@ -152,7 +152,7 @@ enum WindowManager {
 
     private static func setFrame(_ rect: CGRect, of app: AXUIElement, window: AXUIElement) {
         // AXEnhancedUserInterface 가 켜진 앱(VoiceOver 대응 앱 등)은 크기 변경이 애니메이션되며
-        // 위치가 틀어지므로 잠시 끈다 (Rectangle 과 같은 방식).
+        // 위치가 틀어지므로 크기·위치를 바꾸는 동안만 잠시 끈다.
         let enhanced = "AXEnhancedUserInterface" as CFString
         var enhancedValue: CFTypeRef?
         let wasEnhanced = AXUIElementCopyAttributeValue(app, enhanced, &enhancedValue) == .success

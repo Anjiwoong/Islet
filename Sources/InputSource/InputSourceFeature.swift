@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import IsletCore
 
-/// 앱별 기본 입력기 자동 전환 (Input Source Pro 대체).
+/// 앱별 기본 입력기 자동 전환: 앱이 앞으로 오면 그 앱에 정해 둔 입력기로 바꾼다.
 /// 앱이 활성화될 때 그 앱에 지정된 입력기로 전환한다. '지정 안 함'이면 그대로 둔다.
 @MainActor
 public final class InputSourceFeature: IsletFeature {

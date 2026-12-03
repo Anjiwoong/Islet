@@ -2,7 +2,7 @@ import AppKit
 import ApplicationServices
 import IsletCore
 
-/// 창을 끌어 화면 가장자리·모서리에 놓으면 스냅 (Magnet 방식).
+/// 창을 끌어 화면 가장자리·모서리에 놓으면 스냅 (가장자리 드래그 스냅).
 /// 전역 마우스 모니터로 드래그를 보고, 끄는 동안 목표 영역을 반투명 미리보기로 보여 준다.
 @MainActor
 final class DragSnapController {

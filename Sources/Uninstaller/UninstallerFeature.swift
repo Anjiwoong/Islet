@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import IsletCore
 
-/// 앱 삭제 (AppCleaner 대체): 앱과 ~/Library 의 관련 파일을 찾아 휴지통으로 옮긴다.
+/// 앱 삭제: 앱과 ~/Library 의 관련 파일을 찾아 휴지통으로 옮긴다.
 @MainActor
 public final class UninstallerFeature: IsletFeature {
     public let id = "uninstaller"
