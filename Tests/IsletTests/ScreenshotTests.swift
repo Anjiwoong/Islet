@@ -67,7 +67,7 @@ final class ScreenshotTests: XCTestCase {
         // 예전 저장값(스크린샷 탭 없음)도 새 탭이 기본값대로 붙는다.
         let old = LayoutList<IslandTabKind>([.init(id: .tools, enabled: true), .init(id: .music, enabled: false)])
         let normalized = old.normalized(candidates: IslandTabKind.allCases, defaults: QuickLayoutStore.Values.defaults.islandTabs)
-        XCTAssertEqual(normalized.entries.map(\.id), [.tools, .music, .shelf, .screenshots, .alerts, .system])
+        XCTAssertEqual(normalized.entries.map(\.id), [.tools, .music, .shelf, .screenshots, .downloads, .alerts, .system])
         XCTAssertTrue(normalized.isEnabled(.screenshots))
     }
 

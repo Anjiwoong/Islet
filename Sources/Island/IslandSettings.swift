@@ -46,6 +46,10 @@ public final class IslandSettings: ObservableObject {
         public var screenshotsEnabled = true
         public var screenshotKeepCount = 6
         public static let screenshotKeepChoices = [3, 6, 10, 20]
+        /// 다운로드 폴더에 새로 받은 파일을 날개에 잠깐 보여 주고 '받은 파일' 화면에 모으기 (폴더 접근 확인이 뜨므로 기본 꺼짐).
+        public var downloadsEnabled = false
+        public var downloadsKeepCount = 10
+        public static let downloadsKeepChoices = [5, 10, 20]
 
         public static let keepCountChoices = [20, 50, 100, 200]
         public static let keepDayChoices = [1, 3, 7, 30]
@@ -83,6 +87,8 @@ public final class IslandSettings: ObservableObject {
             seenBehavior = (try? c.decodeIfPresent(NotificationSeenBehavior.self, forKey: .seenBehavior)) ?? d.seenBehavior
             screenshotsEnabled = try c.decodeIfPresent(Bool.self, forKey: .screenshotsEnabled) ?? d.screenshotsEnabled
             screenshotKeepCount = try c.decodeIfPresent(Int.self, forKey: .screenshotKeepCount) ?? d.screenshotKeepCount
+            downloadsEnabled = try c.decodeIfPresent(Bool.self, forKey: .downloadsEnabled) ?? d.downloadsEnabled
+            downloadsKeepCount = try c.decodeIfPresent(Int.self, forKey: .downloadsKeepCount) ?? d.downloadsKeepCount
         }
     }
 

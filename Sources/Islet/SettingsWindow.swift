@@ -65,7 +65,7 @@ enum SettingsLayout {
         ["apps", "inputSource", "window", "appSwitcher"],
         ["uninstaller", "keepAwake", "keyboardClean", "clipboard", "snippets", "colorPicker", "appVolume"],
         ["island", "notchLayout", "menuBarLayout", "menuBarOrganizer"],
-        ["screenshots"],
+        ["screenshots", "downloads"],
     ]
 
     /// 사이드바 아이콘 바탕색.
@@ -84,6 +84,7 @@ enum SettingsLayout {
         case "notchLayout": Color(white: 0.3)
         case "menuBarLayout": .mint
         case "screenshots": .pink
+        case "downloads": .blue
         case "menuBarOrganizer": .cyan
         case "appVolume": .pink
         case "snippets": .orange

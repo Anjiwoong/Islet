@@ -26,9 +26,10 @@ public final class ScreenshotStore: ObservableObject {
         didSet { trim(); save() }
     }
 
-    private var source: DispatchSourceFileSystemObject?
-    private var known: Set<String> = []
-    private var pendingScan: DispatchWorkItem?
+    /// 폴더에 접근할 수 없으면 false (바탕화면 접근을 거부한 경우 등).
+    @Published public private(set) var folderAccessible = true
+    // 시스템은 임시 이름으로 쓴 뒤 이름을 바꾸므로 잠깐 모았다가 본다.
+    private let watcher = FolderWatcher(debounce: 0.35, label: "스크린샷")
     private var locationTimer: Timer?
     private let defaults: UserDefaults?
     private let storageKey: String
@@ -39,6 +40,11 @@ public final class ScreenshotStore: ObservableObject {
         storageKey = key
         if let data = defaults?.data(forKey: key), let saved = try? JSONDecoder().decode([Shot].self, from: data) {
             shots = saved.filter { FileManager.default.fileExists(atPath: $0.path) }
+        }
+        watcher.onNewNames = { [weak self] names in self?.scan(fresh: names) }
+        watcher.onStateChange = { [weak self] in
+            guard let self else { return }
+            if self.folderAccessible != self.watcher.isAccessible { self.folderAccessible = self.watcher.isAccessible }
         }
     }
 
@@ -93,50 +99,21 @@ public final class ScreenshotStore: ObservableObject {
 
     public func stop() {
         locationTimer?.invalidate(); locationTimer = nil
-        source?.cancel(); source = nil
+        watcher.stop()
         folder = nil
     }
 
     private func watchCurrentLocation() {
         let location = Self.systemLocation()
-        guard location != folder || source == nil else { return }
-        source?.cancel(); source = nil
+        guard location != folder || !watcher.isWatching else { return }
         folder = location
-        known = Set(Self.contents(of: location))
-        let fd = Darwin.open(location.path, O_EVTONLY)
-        guard fd >= 0 else {
-            IsletLog.screenshots.error("폴더를 열 수 없음: \(location.path, privacy: .private)")
-            return
-        }
-        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .link], queue: .main)
-        source.setEventHandler { [weak self] in
-            MainActor.assumeIsolated { self?.scheduleScan() }
-        }
-        source.setCancelHandler { Darwin.close(fd) }
-        source.resume()
-        self.source = source
-        IsletLog.screenshots.info("감시 시작: \(location.path, privacy: .private)")
+        watcher.watch(location)
     }
 
-    private func scheduleScan() {
-        pendingScan?.cancel()
-        // 시스템은 임시 이름으로 쓴 뒤 이름을 바꾸므로 잠깐 모았다가 본다.
-        let work = DispatchWorkItem { [weak self] in self?.scan() }
-        pendingScan = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
-    }
-
-    private static func contents(of folder: URL) -> [String] {
-        (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-    }
-
-    private func scan() {
+    private func scan(fresh: [String]) {
         guard let folder else { return }
-        let names = Self.contents(of: folder)
-        let fresh = names.filter { !known.contains($0) }
-        known = Set(names)
         let now = Date()
-        for name in fresh.sorted() {
+        for name in fresh {
             let url = folder.appendingPathComponent(name)
             guard Self.isScreenshot(url, hasCaptureFlag: Self.hasCaptureFlag(url)) else { continue }
             // 방금 만들어진 파일만 (다른 곳에서 옮겨 온 옛 스크린샷은 건너뜀).

@@ -127,7 +127,7 @@ enum OnboardingContent {
         Feature(symbol: "rectangle.split.2x1", tint: .green, title: "창과 앱을 키보드로",
                 summary: "자주 하는 창 정리와 앱 전환을 단축키 하나로 끝냅니다.",
                 points: [("rectangle.lefthalf.inset.filled", "단축키나 화면 가장자리로 끌어 창을 반·사분면에 정렬"),
-                         ("square.on.square", "창 미리보기가 있는 앱 스위처"),
+                         ("square.on.square", "창 미리보기가 있는 앱 스위처 — 전환하면서 W·M·H·Q 로 창 닫기·최소화·숨기기·종료"),
                          ("square.grid.2x2", "앱마다 실행 단축키와 입력기 지정"),
                          ("trash", "앱과 남은 설정 파일까지 함께 삭제")]),
         Feature(symbol: "bolt.fill", tint: .orange, title: "손이 가는 작은 도구",
@@ -136,6 +136,10 @@ enum OnboardingContent {
                          ("cup.and.saucer", "정한 시간 동안 잠자기 방지"),
                          ("keyboard", "키보드를 잠시 잠그고 닦는 키보드 청소"),
                          ("lock.shield", "모든 기록은 이 Mac 에만 저장")]),
+        Feature(symbol: "sparkles", tint: .blue, title: "원하면 더 켜 보세요",
+                summary: "처음에는 꺼 둔 기능입니다. 설정에서 하나씩 켤 수 있습니다.",
+                points: [("arrow.down.circle", "받은 파일 — 다운로드가 끝나면 노치에서 바로 끌어 쓰기 (다운로드 폴더 접근을 한 번 묻습니다)"),
+                         ("speaker.wave.2", "볼륨·밝기 표시를 시스템 표시 대신 아일랜드 하나로 (손쉬운 사용 필요)")]),
     ]
 
     struct PermissionInfo {

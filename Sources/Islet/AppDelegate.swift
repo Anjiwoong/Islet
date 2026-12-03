@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let island = IslandFeature()
     let clipboard = ClipboardFeature()
     lazy var screenshots = ScreenshotsFeature(island: island)
+    lazy var downloads = DownloadsFeature(island: island)
     let menuBarOrganizer = MenuBarOrganizerFeature()
     let appVolume = AppVolumeFeature()
     let snippets = SnippetsFeature()
@@ -51,6 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appVolume,
         island,
         screenshots,
+        downloads,
         notchLayout,
         menuBarLayout,
         menuBarOrganizer,
@@ -211,7 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let router = SettingsRouter()
         tools.clipboardCount = 24
         tools.shelfCount = 3
-        for page in ["general", "apps", "window", "keepAwake", "clipboard", "island", "notchLayout", "menuBarLayout", "menuBarOrganizer", "screenshots", "snippets", "colorPicker", "appVolume"] {
+        for page in ["general", "apps", "window", "keepAwake", "clipboard", "island", "notchLayout", "menuBarLayout", "menuBarOrganizer", "screenshots", "downloads", "snippets", "colorPicker", "appVolume"] {
             router.selection = page
             if page == "apps" { apps.model.select(path: "/System/Applications/Calculator.app") }
             Snapshot.render(SettingsRootView(features: features, router: router), size: CGSize(width: 880, height: 600),
@@ -219,7 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // 첫 실행 안내: 환영 · 기능 소개 · 기록 선택 · 권한 · 완료.
         let onboardingModel = OnboardingModel()
-        for (name, steps) in [("welcome", 0), ("feature", 1), ("recording", 4), ("permission", 5), ("done", onboardingModel.flow.steps.count - 1)] {
+        for (name, steps) in [("welcome", 0), ("feature", 1), ("recording", OnboardingContent.features.count + 1), ("permission", OnboardingContent.features.count + 2), ("done", onboardingModel.flow.steps.count - 1)] {
             onboardingModel.restart()
             for _ in 0..<steps { onboardingModel.flow.next() }
             Snapshot.render(OnboardingView(model: onboardingModel), size: OnboardingView.size, name: "onboarding-\(name)", to: dir)

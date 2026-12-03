@@ -70,11 +70,12 @@ final class IslandWindowController {
     private var expandedForDrag = false
 
     init(screen: IslandScreen, placement: IslandPlacement, nowPlaying: NowPlayingCenter, inbox: NotificationInbox, shelf: ShelfStore,
-         screenshots: ScreenshotStore) {
+         screenshots: ScreenshotStore, downloads: DownloadsStore) {
         screenID = screen.id
         model = IslandViewModel(geometry: screen.geometry(placement: placement), nowPlaying: nowPlaying, shelf: shelf)
         model.inbox = inbox
         model.screenshots = screenshots
+        model.downloads = downloads
         panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -88,6 +89,7 @@ final class IslandWindowController {
         hostingView = IslandDropView(content: NSHostingView(rootView: IslandView(model: model)))
         panel.contentView = hostingView
         model.onTap = { [weak self] in self?.tapped() }
+        model.onShelveFiles = { [weak self] urls in self?.onDropFiles?(urls) ?? 0 }
         hostingView.onDragEntered = { [weak self] in self?.dragEntered() }
         hostingView.onDragExited = { [weak self] in self?.dragExited() }
         hostingView.onDropFiles = { [weak self] urls in self?.dropFiles(urls) ?? false }
@@ -228,10 +230,10 @@ final class IslandWindowController {
             onOpenApp?(bid)
             return
         }
-        // 스크린샷 날개를 누르면 스크린샷 탭을 펼친다.
-        if model.mode.isNotification, model.event?.kind == .screenshot {
+        // 스크린샷·받은 파일 날개를 누르면 그 화면을 펼친다.
+        if model.mode.isNotification, let kind = model.event?.kind, let tab = IslandTab.forEvent(kind) {
             isPinned = true
-            model.tab = .screenshots
+            model.tab = tab
             model.mode = .expanded
             return
         }
@@ -277,10 +279,13 @@ final class IslandManager {
     let inbox: NotificationInbox
     let shelf: ShelfStore
     let screenshots: ScreenshotStore
+    let downloads: DownloadsStore
     /// 알림을 눌렀을 때 (번들 ID) — 기능이 연결.
     var onOpenApp: ((String) -> Void)?
 
-    init(settings: IslandSettings, nowPlaying: NowPlayingCenter, inbox: NotificationInbox, shelf: ShelfStore, screenshots: ScreenshotStore) {
+    init(settings: IslandSettings, nowPlaying: NowPlayingCenter, inbox: NotificationInbox, shelf: ShelfStore, screenshots: ScreenshotStore,
+         downloads: DownloadsStore) {
+        self.downloads = downloads
         self.settings = settings
         self.nowPlaying = nowPlaying
         self.inbox = inbox
@@ -383,7 +388,7 @@ final class IslandManager {
                 controller.update(geometry: geometry)
             } else {
                 let controller = IslandWindowController(screen: screen, placement: settings.values.placement, nowPlaying: nowPlaying, inbox: inbox, shelf: shelf,
-                                                        screenshots: screenshots)
+                                                        screenshots: screenshots, downloads: downloads)
                 controller.onOpenApp = { [weak self] bid in self?.openApp(bid) }
                 controller.onDropFiles = { [weak self] urls in self?.store(urls) ?? 0 }
                 controller.onMouseActivity = { [weak self] in self?.updateHover() }
@@ -395,6 +400,7 @@ final class IslandManager {
             }
             controllers[screen.id]?.model.showMusic = settings.values.showMusic
             controllers[screen.id]?.model.screenshotsEnabled = settings.values.screenshotsEnabled
+            controllers[screen.id]?.model.downloadsEnabled = settings.values.downloadsEnabled
             controllers[screen.id]?.model.showUnreadBadge = settings.values.showAppNotifications && settings.values.showUnreadBadge
             controllers[screen.id]?.setShelfEnabled(settings.values.shelfEnabled)
             controllers[screen.id]?.eventsOnly = plan.eventsOnlyID == screen.id

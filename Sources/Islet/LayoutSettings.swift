@@ -92,6 +92,7 @@ struct NotchLayoutView: View {
         case .tools: "아래에서 고른 도구 타일"
         case .shelf: "노치로 끌어 온 파일 (설정 › 아일랜드에서 보관함을 켰을 때)"
         case .screenshots: "최근 스크린샷 (찍은 것이 있을 때만 보임)"
+        case .downloads: "다운로드 폴더에 새로 받은 파일 (설정 › 받은 파일을 켜고 받은 것이 있을 때만 보임)"
         case .alerts: "받은 다른 앱 알림을 앱별로 (받은 것이 있을 때만 보임)"
         case .system: "CPU·메모리·네트워크·디스크·배터리 (보는 동안만 측정)"
         }

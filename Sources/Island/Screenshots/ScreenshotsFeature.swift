@@ -39,6 +39,19 @@ struct ScreenshotsSettingsView: View {
                             Button("열기") { NSWorkspace.shared.open(store.folder ?? ScreenshotStore.systemLocation()) }
                         }
                     }
+                    if !store.folderAccessible {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label("스크린샷 폴더에 접근할 수 없습니다.", systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                            Text("시스템 설정 › 개인정보 보호 및 보안 › 파일 및 폴더 에서 Islet 의 '데스크탑 폴더'(또는 저장 위치의 폴더)를 켜세요. 30초 안에 다시 시도합니다.")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Button("시스템 설정 열기") {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                        }
+                    }
                     Picker("펼친 아일랜드에 모아 둘 개수", selection: $settings.values.screenshotKeepCount) {
                         ForEach(IslandSettings.Values.screenshotKeepChoices, id: \.self) { Text("최근 \($0)장").tag($0) }
                     }

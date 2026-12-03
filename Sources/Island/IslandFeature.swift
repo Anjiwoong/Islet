@@ -18,7 +18,10 @@ public final class IslandFeature: IsletFeature {
     public let shelf = ShelfStore()
     /// 최근 스크린샷 (시스템 스크린샷 저장 위치 감시).
     public let screenshots = ScreenshotStore()
-    private lazy var manager = IslandManager(settings: settings, nowPlaying: nowPlaying, inbox: inbox, shelf: shelf, screenshots: screenshots)
+    /// 다운로드 폴더에 새로 받은 파일.
+    public let downloads = DownloadsStore()
+    private lazy var manager = IslandManager(settings: settings, nowPlaying: nowPlaying, inbox: inbox, shelf: shelf, screenshots: screenshots,
+                                             downloads: downloads)
     private let mirror = NotificationMirror()
     /// 앱 번들 ID → 그 앱의 마지막 배너 ID (누르면 그 배너를 열기).
     private var lastBanner: [String: String] = [:]
@@ -67,6 +70,11 @@ public final class IslandFeature: IsletFeature {
         screenshots.onNewShot = { shot in
             IsletEvents.post(IsletEvent(kind: .screenshot, symbol: "camera.viewfinder", title: "스크린샷",
                                         detail: "눌러서 보기 · 끌어서 놓기", duration: 4.5, imagePath: shot.path))
+        }
+        downloads.onArrivals = { arrivals in
+            IsletEvents.post(IsletEvent(kind: .download, symbol: "arrow.down.circle.fill", title: "받은 파일",
+                                        detail: DownloadArrivals.summary(arrivals.map(\.name)), duration: 4.5,
+                                        filePaths: arrivals.map(\.path)))
         }
         mirror.onBanner = { [weak self] banner in self?.handle(banner) }
         mirror.shouldHideNative = { [weak self] banner in
@@ -125,6 +133,7 @@ public final class IslandFeature: IsletFeature {
         shownBannerIDs.removeAll()
         inbox.stopAutoPrune()
         screenshots.stop()
+        downloads.stop()
         permissionTimer?.invalidate(); permissionTimer = nil
         manager.stop()
         nowPlaying.stop()
@@ -242,6 +251,8 @@ public final class IslandFeature: IsletFeature {
         inbox.retention = settings.values.notificationRetention
         screenshots.limit = settings.values.screenshotKeepCount
         if settings.values.screenshotsEnabled { screenshots.start() } else { screenshots.stop() }
+        downloads.limit = settings.values.downloadsKeepCount
+        if settings.values.downloadsEnabled { downloads.start() } else { downloads.stop() }
         if settings.values.showMusic { nowPlaying.start() } else { nowPlaying.stop() }
         // 밝기는 폴링이므로 표시할 때만 돌린다.
         if settings.shows(.brightness) { brightness.start() } else { brightness.stop() }
@@ -404,7 +415,7 @@ struct IslandSettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("잠깐 표시할 이벤트") {
-                    ForEach(IsletEvent.Kind.allCases.filter { ![.general, .appNotification, .screenshot, .color].contains($0) }, id: \.self) { kind in
+                    ForEach(IsletEvent.Kind.allCases.filter { ![.general, .appNotification, .screenshot, .color, .download].contains($0) }, id: \.self) { kind in
                         Toggle(kind.title, isOn: Binding(get: { settings.shows(kind) }, set: { settings.setShows($0, kind) }))
                     }
                     Button("테스트 이벤트 보내기") {

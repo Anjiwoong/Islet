@@ -20,6 +20,8 @@ final class IslandViewModel: ObservableObject {
     @Published var showAppVolume = false
     /// 스크린샷 미리보기 사용 (설정).
     @Published var screenshotsEnabled = true
+    /// 받은 파일 사용 (설정).
+    @Published var downloadsEnabled = false
     /// 설정 미리보기: 탭 전환만 되고 타일·버튼은 동작하지 않는다. 담긴 것이 없어도 켠 화면 버튼을 모두 보여 준다.
     var isPreview = false
     let nowPlaying: NowPlayingCenter
@@ -29,7 +31,10 @@ final class IslandViewModel: ObservableObject {
     let tools = QuickTools.shared
     var inbox = NotificationInbox()
     var screenshots = ScreenshotStore(defaults: nil)
+    var downloads = DownloadsStore(defaults: nil)
     var onTap: (() -> Void)?
+    /// 파일을 보관함에 담기 (받은 파일 화면). 담은 개수.
+    var onShelveFiles: (([URL]) -> Int)?
 
     init(geometry: IslandGeometry, nowPlaying: NowPlayingCenter, shelf: ShelfStore, layout: QuickLayoutStore? = nil) {
         self.geometry = geometry
@@ -56,6 +61,7 @@ final class IslandViewModel: ObservableObject {
             case .tools: .tools
             case .shelf: shelfEnabled ? .shelf : nil
             case .screenshots: screenshotsEnabled && (isPreview || !screenshots.shots.isEmpty) ? .screenshots : nil
+            case .downloads: downloadsEnabled && (isPreview || !downloads.items.isEmpty) ? .downloads : nil
             case .alerts: isPreview || !inbox.items.isEmpty ? .alerts : nil
             case .system: .system
             }
@@ -84,11 +90,20 @@ final class IslandViewModel: ObservableObject {
 
 /// 펼친 아일랜드의 화면 (노치 구성의 IslandTabKind 와 1:1).
 public enum IslandTab: String, CaseIterable, Sendable {
-    case music, tools, shelf, screenshots, alerts, system
+    case music, tools, shelf, screenshots, downloads, alerts, system
 
     var kind: IslandTabKind { IslandTabKind(rawValue: rawValue) ?? .tools }
     var title: String { kind.title }
     var symbol: String { kind.symbol }
+
+    /// 날개를 누르면 펼칠 화면 (스크린샷·받은 파일).
+    static func forEvent(_ kind: IsletEvent.Kind) -> IslandTab? {
+        switch kind {
+        case .screenshot: .screenshots
+        case .download: .downloads
+        default: nil
+        }
+    }
 
     /// 펼칠 때 기본 탭: 방금 알림이 왔으면 알림, 재생 중이면 음악, 아니면 도구.
     public static func preferred(isPlaying: Bool, recentAlert: Bool = false) -> IslandTab {
@@ -104,6 +119,7 @@ struct IslandView: View {
     @ObservedObject var layout: QuickLayoutStore
     @ObservedObject var inbox: NotificationInbox
     @ObservedObject var screenshots: ScreenshotStore
+    @ObservedObject var downloads: DownloadsStore
 
     init(model: IslandViewModel) {
         self.model = model
@@ -112,6 +128,7 @@ struct IslandView: View {
         self.layout = model.layout
         self.inbox = model.inbox
         self.screenshots = model.screenshots
+        self.downloads = model.downloads
     }
 
     var body: some View {
@@ -281,7 +298,22 @@ struct IslandView: View {
 
     @ViewBuilder
     private func eventIcon(_ event: IsletEvent, size: CGFloat) -> some View {
-        if let path = event.imagePath, let image = ScreenshotStore.thumbnail(for: path) {
+        if let paths = event.filePaths, let first = paths.first {
+            // 받은 파일: 아이콘을 끌면 그 파일(들)을 바로 다른 앱에 놓는다. 누르면 '받은 파일' 화면.
+            let urls = paths.map { URL(fileURLWithPath: $0) }
+            FileDragSource(urls: urls, onClick: { model.onTap?() }) {
+                ZStack(alignment: .bottomTrailing) {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: first)).resizable().interpolation(.high)
+                        .frame(width: size, height: size)
+                    if paths.count > 1 {
+                        Text("\(paths.count)").font(.system(size: 8, weight: .bold)).foregroundStyle(.black)
+                            .padding(.horizontal, 3).background(Color.white, in: Capsule())
+                    }
+                }
+            }
+            .frame(width: size, height: size)
+            .help("끌어서 다른 앱에 놓기 · 눌러서 받은 파일 보기")
+        } else if let path = event.imagePath, let image = ScreenshotStore.thumbnail(for: path) {
             // 스크린샷 썸네일: 높이는 아이콘 크기, 폭은 비율대로(최대 1.8배).
             Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
                 .frame(width: IslandNotice.iconWidth(for: event, size: size), height: size)
@@ -315,6 +347,7 @@ struct IslandView: View {
                 case .tools: IslandToolsTab(tools: model.tools)
                 case .shelf: IslandShelfTab(shelf: model.shelf, isDropTargeted: model.isDropTargeted)
                 case .screenshots: IslandScreenshotsTab(store: model.screenshots)
+                case .downloads: IslandDownloadsTab(store: model.downloads, onShelve: model.onShelveFiles)
                 case .alerts: IslandAlertsTab(inbox: model.inbox)
                 case .system: SystemStatsView(style: .island)
                 }
