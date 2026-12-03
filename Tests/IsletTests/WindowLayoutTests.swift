@@ -245,3 +245,35 @@ final class MenuKeyEquivalentTests: XCTestCase {
         XCTAssertEqual(WindowAction.nextDisplay.defaultCombo!.menuKeyEquivalent!.modifiers, [.control, .option, .command])
     }
 }
+
+final class DragProbeTests: XCTestCase {
+    func testChecksAreRateLimited() {
+        var probe = DragProbe()
+        XCTAssertEqual(probe.next(at: 10.00), .check)
+        XCTAssertEqual(probe.next(at: 10.01), .skip)   // 0.05초 안 → 묻지 않음
+        XCTAssertEqual(probe.next(at: 10.04), .skip)
+        XCTAssertEqual(probe.next(at: 10.06), .check)
+    }
+
+    func testGivesUpAfterWindow() {
+        var probe = DragProbe()
+        XCTAssertEqual(probe.next(at: 5.0), .check)
+        XCTAssertEqual(probe.next(at: 5.29), .check)
+        XCTAssertEqual(probe.next(at: 5.31), .giveUp)
+        XCTAssertEqual(probe.next(at: 5.40), .giveUp)
+    }
+
+    func testGivesUpAfterMaxChecks() {
+        var probe = DragProbe()
+        probe.window = 10
+        for i in 0..<5 { XCTAssertEqual(probe.next(at: Double(i) * 0.1), .check) }
+        XCTAssertEqual(probe.next(at: 0.6), .giveUp)
+    }
+
+    func testStartsAtFirstDragEvent() {
+        // 버튼을 누르고 한참 있다가 끌기 시작해도 첫 드래그부터 센다.
+        var probe = DragProbe()
+        XCTAssertEqual(probe.next(at: 100), .check)
+        XCTAssertEqual(probe.next(at: 100.1), .check)
+    }
+}

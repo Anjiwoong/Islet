@@ -94,20 +94,48 @@ enum WindowManager {
 
     /// 화면 좌표(AX)에 있는 창과 그 앱 pid.
     static func window(at point: CGPoint) -> (AXUIElement, pid_t)? {
-        let systemWide = AXUIElementCreateSystemWide()
+        // 그 자리의 일반 창 주인 앱을 먼저 찾고, 그 앱 요소에만 대기 시간을 걸어 묻는다.
+        // (시스템 전체 요소에 대기 시간을 걸면 앱 안의 모든 접근성 호출 기본값이 바뀐다.)
+        // 응답 없는 앱 위를 클릭해도 메인 스레드가 기본 대기 시간(수 초)만큼 멈추지 않는다.
+        guard let owner = windowOwner(at: point) else { return nil }
+        let app = AXUIElementCreateApplication(owner)
+        AXUIElementSetMessagingTimeout(app, messagingTimeout)
         var element: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(systemWide, Float(point.x), Float(point.y), &element) == .success,
+        guard AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &element) == .success,
               let element else { return nil }
-        var pid: pid_t = 0
+        var pid: pid_t = owner
         AXUIElementGetPid(element, &pid)
+        AXUIElementSetMessagingTimeout(element, messagingTimeout)
         var role: CFTypeRef?
         AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
         if (role as? String) == kAXWindowRole { return (element, pid) }
         var window: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXWindowAttribute as CFString, &window) == .success,
               let window else { return nil }
-        return ((window as! AXUIElement), pid)
+        let windowElement = window as! AXUIElement
+        AXUIElementSetMessagingTimeout(windowElement, messagingTimeout)
+        return (windowElement, pid)
     }
+
+    /// 화면 좌표(AX = CG 전역 좌표)에서 맨 앞에 있는 일반 레벨 창의 앱 pid (Islet 자신의 창은 제외).
+    private static func windowOwner(at point: CGPoint) -> pid_t? {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return nil
+        }
+        let myPID = ProcessInfo.processInfo.processIdentifier
+        for info in list {
+            guard let dict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: dict), bounds.contains(point) else { continue }
+            // 메뉴·패널(높은 레이어)과 Islet 자신의 창(아일랜드처럼 투명한 부분은 클릭이 통과)은 건너뛴다.
+            guard (info[kCGWindowLayer as String] as? Int) == 0,
+                  let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid != myPID else { continue }
+            return pid
+        }
+        return nil
+    }
+
+    /// 다른 앱에 보내는 접근성 호출의 최대 대기 시간 (초).
+    static let messagingTimeout: Float = 0.2
 
     static func frame(of window: AXUIElement) -> CGRect? {
         var posRef: CFTypeRef?

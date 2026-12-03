@@ -11,6 +11,8 @@ final class DragSnapController {
 
     private var candidate: (window: AXUIElement, pid: pid_t, frame: CGRect)?
     private var isMoving = false
+    /// 창 이동인지 확인하는 조회 횟수·간격 제한 (글자 선택·그림 그리기 같은 드래그에서 조회를 반복하지 않도록).
+    private var probe = DragProbe()
     private var bottomSlideStart: Int?
     private var currentAction: WindowAction?
     private lazy var preview = makePreview()
@@ -50,13 +52,19 @@ final class DragSnapController {
               pid != ProcessInfo.processInfo.processIdentifier,
               let frame = WindowManager.frame(of: window) else { return }
         candidate = (window, pid, frame)
+        probe = DragProbe()
     }
 
     private func mouseDragged() {
         guard let candidate else { return }
         if !isMoving {
             // 크기는 그대로인데 위치만 바뀌면 "창 이동"(제목 막대 드래그)으로 본다.
-            guard let now = WindowManager.frame(of: candidate.window) else { return }
+            switch probe.next(at: ProcessInfo.processInfo.systemUptime) {
+            case .skip: return
+            case .giveUp: self.candidate = nil; return // 창 이동이 아닌 드래그: 이번 드래그는 더 묻지 않는다.
+            case .check: break
+            }
+            guard let now = WindowManager.frame(of: candidate.window) else { self.candidate = nil; return }
             if now.size == candidate.frame.size && now.origin != candidate.frame.origin {
                 isMoving = true
             } else if now.size != candidate.frame.size {
@@ -135,5 +143,31 @@ final class DragSnapController {
         view.layer?.cornerRadius = 10
         panel.contentView = view
         return panel
+    }
+}
+
+/// 드래그가 창 이동인지 확인하는 조회 일정 (순수 값 — 테스트 대상).
+///
+/// 첫 드래그 이벤트부터 `window` 초 안에 최대 `maxChecks` 번, `interval` 초 간격으로만 창 위치를 묻는다.
+/// 그 안에 창이 움직이지 않으면 창 이동이 아닌 드래그로 보고 포기한다.
+struct DragProbe: Equatable {
+    enum Decision: Equatable { case check, skip, giveUp }
+
+    var window: TimeInterval = 0.3
+    var maxChecks = 5
+    /// 초당 20회.
+    var interval: TimeInterval = 0.05
+    private(set) var start: TimeInterval?
+    private(set) var checks = 0
+    private(set) var lastCheck: TimeInterval?
+
+    mutating func next(at now: TimeInterval) -> Decision {
+        let start = self.start ?? now
+        self.start = start
+        if checks >= maxChecks || now - start > window { return .giveUp }
+        if let lastCheck, now - lastCheck < interval { return .skip }
+        checks += 1
+        lastCheck = now
+        return .check
     }
 }
