@@ -7,6 +7,27 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Islet 업데이트</description>
     <language>ko</language>
     <item>
+      <title>Islet 1.3.1</title>
+      <pubDate>Thu, 03 Dec 2026 06:07:04 GMT</pubDate>
+      <sparkle:version>5</sparkle:version>
+      <sparkle:shortVersionString>1.3.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:fullReleaseNotesLink>https://github.com/Anjiwoong/Islet/releases/tag/v1.3.1</sparkle:fullReleaseNotesLink>
+      <description>&lt;p&gt;Islet 1.3.1 — 노치 화면에서 더 깔끔하게.&lt;/p&gt;
+&lt;h3&gt;고친 점&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;Space 를 넘길 때 아일랜드가 화면에 떠 있지 않습니다. 트랙패드 좌우 스와이프나 Space 이동 단축키로 넘기기 시작하면 잠깐 숨었다가, 새 Space 에서 다시 나타납니다. 넘기다 취소하면 제자리로 돌아옵니다. 손쉬운 사용 권한이 필요하며, 권한이 없으면 이전처럼 이전 Space 와 함께 밀려 나갑니다.&lt;/li&gt;
+&lt;li&gt;노치가 있는 화면에서 전체 화면 앱을 쓸 때 아일랜드가 숨지 않던 문제를 고쳤습니다.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3&gt;설치&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;1.3.0 과 같은 인증서로 서명해 권한을 다시 켤 필요가 없습니다.&lt;/li&gt;
+&lt;li&gt;내려받은 Islet.zip 의 SHA-256 을 릴리스 페이지의 &amp;#x27;받은 파일 확인&amp;#x27; 값과 먼저 비교하세요 (터미널에서 shasum -a 256 Islet.zip).&lt;/li&gt;
+&lt;li&gt;요구 사항: Apple Silicon, macOS 14 이상 (앱별 볼륨은 macOS 14.2 이상).&lt;/li&gt;
+&lt;/ul&gt;</description>
+      <enclosure url="https://github.com/Anjiwoong/Islet/releases/download/v1.3.1/Islet.zip" length="5843863" type="application/octet-stream" sparkle:edSignature="FDfNIecSTuOafMhRF7WXRuIGLYFa4aQAo4EFZ/0LdtZZHA43XLvzIgGZfqf9IgdOr6LKGe4kMH/VFznFj691Bg=="></enclosure>
+    </item>
+    <item>
       <title>Islet 1.3.0</title>
       <pubDate>Thu, 03 Dec 2026 04:38:05 GMT</pubDate>
       <sparkle:version>4</sparkle:version>
@@ -127,6 +148,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: w0cAMQOkP6JqggC6sLqcrNRbgtyMuYfDI2Ba+2z9Ule8mHvpOAl/Q1lLwLdfuqj2qzC4XEouOxjHa5eKJU4jAA==
-length: 12850
+edSignature: qg8HzXXoj4Gq9nn48Rze+FldPIDhuu7yeqlIizDRTiT+t3NRu/GiXFpCMWUVNLy7HuIJjcDlIOYAsrrLckbdAw==
+length: 14702
 -->
