@@ -144,11 +144,7 @@ final class VolumeMonitor {
         var muted = UInt32(0)
         size = UInt32(MemoryLayout<UInt32>.size)
         AudioObjectGetPropertyData(device, &Self.muteAddress, 0, nil, &size, &muted)
-        let percent = Int((volume * 100).rounded())
-        let isMuted = muted != 0 || percent == 0
-        let symbol = isMuted ? "speaker.slash.fill" : percent < 34 ? "speaker.wave.1.fill" : percent < 67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
-        onEvent?(IsletEvent(kind: .volume, symbol: symbol, title: isMuted ? "음소거" : "볼륨 \(percent)%",
-                            progress: isMuted ? 0 : Double(volume)))
+        onEvent?(VolumeEvent.make(volume: volume, muted: muted != 0))
     }
 }
 
@@ -251,6 +247,11 @@ final class BrightnessMonitor {
         guard let fn = Self.getBrightness, let display = builtInDisplay() else { return nil }
         var value: Float = 0
         return fn(display, &value) == 0 ? value : nil
+    }
+
+    /// 밝기 키를 Islet 이 직접 처리해 바꿨을 때: 기준값만 맞춰 평소 확인에서 다시 알리지 않게 한다.
+    func noteChanged(to value: Float) {
+        last = value
     }
 
     private func poll(threshold: Float) {

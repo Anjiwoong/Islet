@@ -25,6 +25,8 @@ public final class IslandSettings: ObservableObject {
         public var showAppNotifications = true
         /// 아일랜드에 띄운 알림은 시스템 배너를 화면 밖으로 치워 아일랜드에만 보이게.
         public var hideSystemBanners = false
+        /// 볼륨·밝기 키를 Islet 이 직접 처리해 시스템 기본 표시 없이 아일랜드에만 보이기 (손쉬운 사용 권한 필요, 기본 꺼짐).
+        public var replaceSystemHUD = false
         /// 아일랜드에 표시하지 않을 앱 (번들 ID).
         public var excludedNotificationApps: [String] = []
         /// 알림을 보여 주는 시간(초).
@@ -70,6 +72,7 @@ public final class IslandSettings: ObservableObject {
             mutedEvents = Set((muted ?? []).compactMap(IsletEvent.Kind.init(rawValue:)))
             showAppNotifications = try c.decodeIfPresent(Bool.self, forKey: .showAppNotifications) ?? d.showAppNotifications
             hideSystemBanners = try c.decodeIfPresent(Bool.self, forKey: .hideSystemBanners) ?? d.hideSystemBanners
+            replaceSystemHUD = try c.decodeIfPresent(Bool.self, forKey: .replaceSystemHUD) ?? d.replaceSystemHUD
             excludedNotificationApps = try c.decodeIfPresent([String].self, forKey: .excludedNotificationApps) ?? d.excludedNotificationApps
             notificationSeconds = try c.decodeIfPresent(Double.self, forKey: .notificationSeconds) ?? d.notificationSeconds
             shelfEnabled = try c.decodeIfPresent(Bool.self, forKey: .shelfEnabled) ?? d.shelfEnabled

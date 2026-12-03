@@ -309,6 +309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for permission in feature.requiredPermissions { usage[permission, default: []].append(feature.title) }
         }
         usage[.screenRecording, default: []].append("앱 스위처 창 미리보기 (선택)")
+        usage[.accessibility, default: []].append("볼륨·밝기 키를 아일랜드로 (선택)")
         usage[.inputMonitoring, default: []].append(contentsOf: ["키보드 청소 · 앱 스위처 키 입력 감지 (선택)"])
         usage[.bluetooth, default: []].append("아일랜드 기기 연결 알림 (선택)")
         return usage

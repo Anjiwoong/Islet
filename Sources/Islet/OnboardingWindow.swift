@@ -148,7 +148,7 @@ enum OnboardingContent {
         switch permission {
         case .accessibility:
             PermissionInfo(reason: "다른 앱의 창을 옮기고 크기를 바꾸거나, 클립보드 기록에서 고른 항목을 붙여넣으려면 필요합니다. 화면 내용을 저장하거나 밖으로 보내지 않습니다.",
-                           uses: ["창 정렬", "앱 스위처", "키보드 청소", "다른 앱 알림 표시", "클립보드 붙여넣기"], note: nil)
+                           uses: ["창 정렬", "앱 스위처", "키보드 청소", "다른 앱 알림 표시", "클립보드 붙여넣기", "볼륨·밝기 키를 아일랜드로 (선택)"], note: nil)
         case .inputMonitoring:
             PermissionInfo(reason: "키보드 청소 중 키 입력을 막고, 앱 스위처 단축키를 감지하는 데 쓰입니다. 입력한 내용은 기록하지 않습니다.",
                            uses: ["키보드 청소", "앱 스위처"], note: "허용하지 않아도 대부분의 기능은 손쉬운 사용 권한만으로 동작합니다.")

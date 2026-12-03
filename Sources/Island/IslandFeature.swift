@@ -30,6 +30,7 @@ public final class IslandFeature: IsletFeature {
     private let bluetooth = BluetoothMonitor()
     private let volume = VolumeMonitor()
     private let brightness = BrightnessMonitor()
+    private let mediaKeys = MediaKeyController()
     private var eventObserver: NSObjectProtocol?
     private var activationObserver: NSObjectProtocol?
     private var focusDwell = AppFocusDwell()
@@ -44,7 +45,7 @@ public final class IslandFeature: IsletFeature {
 
     /// 다른 앱 알림을 켜면 손쉬운 사용 권한이 필요하다 (설정 창 배너·점·칩).
     public var requiredPermissions: [Permission] {
-        settings.values.showAppNotifications ? [.accessibility] : []
+        settings.values.showAppNotifications || settings.values.replaceSystemHUD ? [.accessibility] : []
     }
 
     public func start() {
@@ -109,6 +110,10 @@ public final class IslandFeature: IsletFeature {
         bluetooth.onEvent = post
         volume.onEvent = post
         brightness.onEvent = post
+        mediaKeys.onEvent = post
+        mediaKeys.onBrightnessSet = { [weak self] in self?.brightness.noteChanged(to: $0) }
+        mediaKeys.canShow = { [weak self] kind in self?.manager.canShowCached(kind) ?? false }
+        manager.onShowabilityChange = { [weak self] in self?.mediaKeys.refresh() }
         applySettings()
         power.start()
         bluetooth.start()
@@ -124,6 +129,8 @@ public final class IslandFeature: IsletFeature {
         manager.stop()
         nowPlaying.stop()
         power.stop(); bluetooth.stop(); volume.stop(); brightness.stop()
+        mediaKeys.setEnabled(false)
+        manager.onShowabilityChange = nil
         if let eventObserver { NotificationCenter.default.removeObserver(eventObserver) }
         if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
         activationObserver = nil
@@ -239,6 +246,7 @@ public final class IslandFeature: IsletFeature {
         // 밝기는 폴링이므로 표시할 때만 돌린다.
         if settings.shows(.brightness) { brightness.start() } else { brightness.stop() }
         manager.rebuild()
+        mediaKeys.setEnabled(settings.values.replaceSystemHUD)
     }
 }
 
@@ -378,6 +386,21 @@ struct IslandSettingsView: View {
                     Text("파일 보관함")
                 } footer: {
                     Text("원본 파일은 옮기지 않습니다. 보관 목록은 이 Mac 에만 저장되며 앱을 다시 시작해도 유지됩니다.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Section {
+                    Toggle(isOn: $settings.values.replaceSystemHUD) {
+                        Text("볼륨·밝기 표시를 아일랜드 하나로")
+                        Text("볼륨·밝기 키를 Islet 이 직접 처리해 시스템 기본 표시 없이 노치 날개에만 보여 줍니다 (⇧⌥ 와 함께 누르면 4분의 1 단계). 손쉬운 사용 권한이 필요합니다.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    if settings.values.replaceSystemHUD {
+                        PermissionNotice(.accessibility, reason: "키를 가로채려면 필요합니다. 권한이 없으면 시스템 기본 표시가 그대로 뜹니다.")
+                    }
+                } header: {
+                    Text("볼륨·밝기 키")
+                } footer: {
+                    Text("볼륨 조절이 없는 출력 장치(일부 HDMI·USB 장치), 외장 모니터 위에서 누른 밝기 키, 전체 화면이거나 아일랜드를 펼쳐 둔 동안, 아래에서 그 이벤트 표시를 끈 경우에는 키를 그대로 시스템에 넘겨 기본 표시가 뜹니다. ⌥ 만 누른 채 누르면 시스템 설정이 열리는 기본 동작도 그대로입니다.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("잠깐 표시할 이벤트") {

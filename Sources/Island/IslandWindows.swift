@@ -1,3 +1,4 @@
+import Combine
 import AppKit
 import SwiftUI
 import IsletCore
@@ -269,6 +270,9 @@ final class IslandManager {
     private var notificationWork: DispatchWorkItem?
     private var hoverWork: [String: DispatchWorkItem] = [:]
     private var currentEvent: IsletEvent?
+    /// 날개를 띄울 수 있는 상태(전체 화면 숨김·펼침)가 바뀌었을 수 있을 때 (볼륨·밝기 키 가로채기가 다시 판단).
+    var onShowabilityChange: (() -> Void)?
+    private var modeObservers: [String: AnyCancellable] = [:]
 
     let inbox: NotificationInbox
     let shelf: ShelfStore
@@ -371,6 +375,7 @@ final class IslandManager {
         for (id, controller) in controllers where !ids.contains(id) {
             controller.close()
             controllers[id] = nil
+            modeObservers[id] = nil
         }
         for screen in screens {
             let geometry = screen.geometry(placement: settings.values.placement)
@@ -383,6 +388,10 @@ final class IslandManager {
                 controller.onDropFiles = { [weak self] urls in self?.store(urls) ?? 0 }
                 controller.onMouseActivity = { [weak self] in self?.updateHover() }
                 controllers[screen.id] = controller
+                // @Published 는 바뀌기 전에 알리므로 다음 차례에 판단한다.
+                modeObservers[screen.id] = controller.model.$mode.map { $0 == .expanded }.removeDuplicates()
+                    .receive(on: DispatchQueue.main)
+                    .sink { [weak self] _ in self?.onShowabilityChange?() }
             }
             controllers[screen.id]?.model.showMusic = settings.values.showMusic
             controllers[screen.id]?.model.screenshotsEnabled = settings.values.screenshotsEnabled
@@ -427,7 +436,12 @@ final class IslandManager {
     /// 전체 화면 여부는 그 자리에서 다시 확인한다.
     func canShowNow(_ kind: IsletEvent.Kind) -> Bool {
         updateFullscreen()
-        return SystemBannerPolicy.islandCanShow(kindEnabled: settings.shows(kind), islands: controllers.values.map(\.displayState))
+        return canShowCached(kind)
+    }
+
+    /// 마지막으로 확인한 전체 화면 상태로 판단 (다시 확인하지 않음).
+    func canShowCached(_ kind: IsletEvent.Kind) -> Bool {
+        SystemBannerPolicy.islandCanShow(kindEnabled: settings.shows(kind), islands: controllers.values.map(\.displayState))
     }
 
     func show(_ event: IsletEvent) {
@@ -456,6 +470,7 @@ final class IslandManager {
                 && screen.isShowingFullscreenApp(windows: windows, primaryHeight: primaryHeight, ownPID: ownPID)
             controller.setVisible(!hide)
         }
+        onShowabilityChange?()
     }
 
     /// 바깥을 클릭하면 고정 펼침을 닫는다.
