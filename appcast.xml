@@ -7,6 +7,47 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Islet 업데이트</description>
     <language>ko</language>
     <item>
+      <title>Islet 1.3.0</title>
+      <pubDate>Thu, 03 Dec 2026 04:38:05 GMT</pubDate>
+      <sparkle:version>4</sparkle:version>
+      <sparkle:shortVersionString>1.3.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:fullReleaseNotesLink>https://github.com/Anjiwoong/Islet/releases/tag/v1.3.0</sparkle:fullReleaseNotesLink>
+      <description>&lt;p&gt;Islet 1.3.0 — 키보드로 더 많이, 노치로 더 많이.&lt;/p&gt;
+&lt;h3&gt;새 기능&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;앱 스위처에서 바로 정리 — ⌘Tab 패널을 연 채로 W 창 닫기, M 최소화, H 숨기기, Q 앱 종료. 목록은 바로 갱신됩니다.&lt;/li&gt;
+&lt;li&gt;같은 앱 창끼리 전환 — 새 단축키 ⌘` 로 지금 앱의 창끼리 돌아가며 전환합니다(기본 켜짐, 설정 › 앱 스위처에서 끌 수 있음).&lt;/li&gt;
+&lt;li&gt;클립보드 기록 강화 — 서식 있는 글을 서식째 기록합니다. 팝업에서 ↩ 는 서식 그대로, ⇧↩ 는 글만 붙입니다. ⇥ 나 ⌘클릭으로 여러 개를 고르면 고른 순서대로 한 번에 이어 붙입니다. 너무 큰 항목(글 1MB, 서식 5MB 초과)은 기록하지 않습니다.&lt;/li&gt;
+&lt;li&gt;클립보드 기록 기본 단축키 변경 — 새로 설치하면 ⌃⌘V 입니다. 첫 실행 안내에서 바꿀 수 있고, 이미 쓰던 단축키는 그대로 유지됩니다.&lt;/li&gt;
+&lt;li&gt;단축키 겹침 경고 — 단축키를 정할 때 시스템이나 다른 Islet 기능, 흔히 쓰는 단축키와 겹치면 알려 줍니다.&lt;/li&gt;
+&lt;li&gt;마이크 끄고 켜기 — 새 단축키 ⌃⌥⌘M 으로 기본 입력 장치를 끄고 켭니다. 상태는 노치 날개와 메뉴바 아이콘에 보이고, 음소거를 지원하지 않는 장치는 입력 음량을 0 으로 낮춥니다. 메뉴바 패널과 아일랜드 도구에 마이크 타일도 추가할 수 있습니다.&lt;/li&gt;
+&lt;li&gt;마이크·카메라 사용 알림 (설정 › 마이크, 기본 꺼짐) — 어떤 앱이 마이크나 카메라를 쓰기 시작하면 노치로 알려 줍니다. 권한이 필요 없습니다.&lt;/li&gt;
+&lt;li&gt;볼륨·밝기 표시를 아일랜드 하나로 (설정 › 아일랜드, 기본 꺼짐) — 켜면 시스템 표시 없이 노치 날개에만 보입니다. 조절할 수 없는 장치나 외장 모니터 밝기는 지금처럼 시스템이 처리합니다. 손쉬운 사용 권한이 필요합니다.&lt;/li&gt;
+&lt;li&gt;받은 파일 (설정 › 받은 파일, 기본 꺼짐) — 다운로드가 끝나면 노치 날개에 잠깐 보여 주고, 끌어서 바로 쓰거나 보관함에 담을 수 있습니다. 받는 중인 임시 파일은 기다렸다가, 여러 개가 한꺼번에 오면 묶어서 한 번만 알립니다.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3&gt;기본으로 꺼져 있는 기능&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;마이크·카메라 사용 알림, 볼륨·밝기 표시를 아일랜드 하나로, 받은 파일은 업데이트한 뒤에도 꺼져 있습니다. 필요하면 설정에서 켜세요.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3&gt;더 가볍고 안정적으로&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;⌘Tab 감지를 별도 스레드로 옮겨, 앱이 바쁜 순간에도 Mac 전체의 키 입력이 밀리지 않습니다. 창 목록 수집과 클립보드 이미지 변환도 화면을 멈추지 않게 뒤에서 합니다.&lt;/li&gt;
+&lt;li&gt;알림 배너 읽기와 옮기기를 별도 큐로 옮겼습니다. 숨긴 시스템 배너의 원래 위치를 저장해 두었다가, Islet 이 종료되거나 다시 시작할 때 제자리로 돌려놓습니다.&lt;/li&gt;
+&lt;li&gt;시스템 알림 배너는 아일랜드가 그 알림을 실제로 보여 줄 수 있을 때만 숨깁니다.&lt;/li&gt;
+&lt;li&gt;쉬는 동안의 확인 작업을 줄여 배터리를 덜 씁니다. 화면이 잠기거나 잠자기 중이면 멈춥니다.&lt;/li&gt;
+&lt;li&gt;앱별 볼륨이 출력 장치를 바꾸거나 잠자기에서 깨어난 뒤에도 그대로 동작합니다.&lt;/li&gt;
+&lt;li&gt;창 끌어 정렬이 더 가볍게 동작합니다.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3&gt;설치&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;1.2.0 과 같은 인증서로 서명해 권한을 다시 켤 필요가 없습니다.&lt;/li&gt;
+&lt;li&gt;내려받은 Islet.zip 의 SHA-256 을 릴리스 페이지의 &amp;#x27;받은 파일 확인&amp;#x27; 값과 먼저 비교하세요 (터미널에서 shasum -a 256 Islet.zip).&lt;/li&gt;
+&lt;li&gt;요구 사항: Apple Silicon, macOS 14 이상 (앱별 볼륨은 macOS 14.2 이상).&lt;/li&gt;
+&lt;/ul&gt;</description>
+      <enclosure url="https://github.com/Anjiwoong/Islet/releases/download/v1.3.0/Islet.zip" length="5827176" type="application/octet-stream" sparkle:edSignature="dPWFF/gGmRY87ByCO4Qf6HRGxloA8ZvF16vMOL1MJiAy2eKOQ/68qE0lJXDCA12LhYI7pKmw6l/5lgiZVSlTCw=="></enclosure>
+    </item>
+    <item>
       <title>Islet 1.2.0</title>
       <pubDate>Wed, 02 Dec 2026 23:31:52 GMT</pubDate>
       <sparkle:version>3</sparkle:version>
@@ -86,6 +127,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: VGcKxWPiiz+LCbgTFlzdJC2uxrvECTakrYfcnvSnGJozvTjRH60YXq2gZR5bIt65S3fuEv9qAAyYcxRQnR/2Ag==
-length: 7902
+edSignature: w0cAMQOkP6JqggC6sLqcrNRbgtyMuYfDI2Ba+2z9Ule8mHvpOAl/Q1lLwLdfuqj2qzC4XEouOxjHa5eKJU4jAA==
+length: 12850
 -->
