@@ -119,23 +119,36 @@ final class ClipboardMonitor {
         let types = pasteboard.types?.map(\.rawValue) ?? []
         let source = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         guard ClipboardPrivacy.shouldRecord(types: types, sourceBundleID: source, excludedApps: Set(settings.values.excludedApps)) else { return }
-        guard let item = readItem(source: source) else { return }
-        if settings.values.skipSecrets, item.kind == .text, let text = item.text, ClipboardPrivacy.looksLikeSecret(text) { return }
-        history.add(item)
-    }
-
-    private func readItem(source: String?) -> ClipItem? {
         if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
-            return .files(urls.map(\.path), source: source)
+            history.add(.files(urls.map(\.path), source: source))
+            return
         }
         if let string = pasteboard.string(forType: .string), !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return .text(string, source: source)
+            if settings.values.skipSecrets, ClipboardPrivacy.looksLikeSecret(string) { return }
+            history.add(.text(string, source: source))
+            return
         }
-        guard settings.values.recordImages else { return nil }
+        guard settings.values.recordImages else { return }
         let data = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff)
-        guard let data, data.count <= Self.maximumImageBytes, let rep = NSBitmapImageRep(data: data),
-              let png = rep.representation(using: .png, properties: [:]) else { return nil }
-        return history.makeImageItem(png: png, size: CGSize(width: rep.pixelsWide, height: rep.pixelsHigh), source: source)
+        guard let data, data.count <= Self.maximumImageBytes else { return }
+        // 이미지 해석·PNG 변환(최대 15MB)은 메인 밖에서 하고, 기록에 넣는 것만 메인에서.
+        let history = history
+        Self.convertQueue.async {
+            guard let converted = Self.pngImage(from: data) else { return }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if let item = history.makeImageItem(png: converted.png, size: converted.size, source: source) { history.add(item) }
+                }
+            }
+        }
+    }
+
+    private static let convertQueue = DispatchQueue(label: "Islet.ClipboardImage", qos: .utility)
+
+    /// 붙여넣기 보드 이미지 데이터 → PNG (어느 스레드에서나).
+    nonisolated static func pngImage(from data: Data) -> (png: Data, size: CGSize)? {
+        guard let rep = NSBitmapImageRep(data: data), let png = rep.representation(using: .png, properties: [:]) else { return nil }
+        return (png, CGSize(width: rep.pixelsWide, height: rep.pixelsHigh))
     }
 }
 

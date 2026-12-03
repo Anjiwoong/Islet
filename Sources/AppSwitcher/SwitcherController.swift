@@ -13,11 +13,21 @@ import IsletCore
 /// - 직접 지정: Carbon 전역 단축키 + 스위처가 열려 있는 동안만 ⇧Tab·방향키·Esc·↩ 임시 단축키.
 @MainActor
 final class SwitcherController {
-    private enum State { case idle, pending, shown }
+    /// collecting: 창 목록을 백그라운드에서 모으는 중 · pending: 목록은 있고 패널을 띄우기 전 · shown: 패널 표시 중.
+    private enum State { case idle, collecting, pending, shown }
 
     private let store: AppSwitcherStore
     private let model = SwitcherModel()
-    private var state = State.idle
+    private var state = State.idle {
+        didSet { if state != oldValue { commandTab.setSwitcherOpen(state != .idle) } }
+    }
+    /// 창 목록을 모으는 동안 들어온 이동 (목록이 오면 차례로 적용).
+    private var queuedMoves: [(inout SwitcherSelection) -> Void] = []
+    /// 창 목록을 모으는 동안 수정키를 뗐거나 ↩ 를 눌렀다 → 목록이 오면 바로 전환.
+    private var commitWhenReady = false
+    /// 늦게 도착한 이전 수집 결과를 버리기 위한 번호.
+    private var generation = 0
+    private static let collectQueue = DispatchQueue(label: "Islet.SwitcherCollect", qos: .userInteractive)
     private var mainToken: HotKeyCenter.Token?
     private var tempTokens: [HotKeyCenter.Token] = []
     private var pollTimer: Timer?
@@ -26,8 +36,6 @@ final class SwitcherController {
     private lazy var panel = makePanel()
     private let commandTab = CommandTabTap()
     private var tapRetryTimer: Timer?
-    /// ⌘Tab 을 눌렀지만 아직 스위처를 여는 중 (그 사이 들어온 Tab 을 '다음'으로 처리하기 위함).
-    private var beginRequested = false
     private static let commandTabCombo = KeyCombo(keyCode: UInt32(kVK_Tab), carbonModifiers: UInt32(cmdKey))
 
     /// 빠르게 눌렀다 떼면 패널 없이 바로 직전 창으로 전환한다.
@@ -39,16 +47,8 @@ final class SwitcherController {
             self?.model.selection.index = index
             self?.commit()
         }
-        commandTab.isSwitcherActive = { [weak self] in
-            guard let self else { return false }
-            return self.state != .idle || self.beginRequested
-        }
-        // 탭 콜백은 빨리 돌려줘야(늦으면 시스템이 탭을 끔) 하므로, 창 목록 수집 같은 무거운 일은 다음 턴에 한다.
-        // 순서는 메인 큐 FIFO 로 유지된다.
-        commandTab.onAction = { [weak self] action in
-            if case .begin = action { self?.beginRequested = true }
-            DispatchQueue.main.async { self?.handleTap(action) }
-        }
+        // 탭은 전용 스레드에서 돌고, 조작만 메인 큐로 (FIFO 순서 유지) 넘어온다.
+        commandTab.onAction = { [weak self] action in self?.handleTap(action) }
     }
 
     func registerHotKey() {
@@ -100,10 +100,9 @@ final class SwitcherController {
     private func handleTap(_ action: CommandTabTap.Action) {
         switch action {
         case .begin(let reverse):
-            beginRequested = false
+            defer { commandTab.beginHandled() }
             guard state == .idle else { return }
-            begin(combo: Self.commandTabCombo, temporaryHotKeys: false)
-            if reverse, state != .idle { model.selection.index = max(0, model.selection.count - 1) }
+            begin(combo: Self.commandTabCombo, temporaryHotKeys: false, reverse: reverse)
         case .next: move { $0.next() }
         case .previous: move { $0.previous() }
         case .up: move { $0.up() }
@@ -121,10 +120,34 @@ final class SwitcherController {
         if state == .idle { begin(combo: combo, temporaryHotKeys: true) } else { move { $0.next() } }
     }
 
-    private func begin(combo: KeyCombo, temporaryHotKeys: Bool) {
-        let items = WindowEnumerator.items()
-        guard !items.isEmpty else { NSSound.beep(); return }
+    private func begin(combo: KeyCombo, temporaryHotKeys: Bool, reverse: Bool = false) {
         activeCombo = combo
+        state = .collecting
+        queuedMoves.removeAll()
+        commitWhenReady = false
+        generation += 1
+        let generation = generation
+        let startedAt = ProcessInfo.processInfo.systemUptime
+        if temporaryHotKeys { registerTemporaryHotKeys(for: combo) }
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkModifiers() }
+        }
+        // 창 목록 수집은 실행 중인 모든 앱에 동기 접근성 호출을 하므로(응답 없는 앱은 최대 0.2초) 메인 밖에서 한다.
+        let trusted = Permission.accessibility.isGranted
+        Self.collectQueue.async { [weak self] in
+            let items = WindowEnumerator.items(trusted: trusted)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self?.present(items, generation: generation, reverse: reverse, startedAt: startedAt)
+                }
+            }
+        }
+    }
+
+    /// 모은 창 목록으로 선택을 정하고, 잠시 뒤 패널을 띄운다.
+    private func present(_ items: [SwitcherItem], generation: Int, reverse: Bool, startedAt: TimeInterval) {
+        guard generation == self.generation, state == .collecting else { return }
+        guard !items.isEmpty else { NSSound.beep(); end(); return }
 
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
         let visible = screen?.visibleFrame ?? .zero
@@ -137,6 +160,12 @@ final class SwitcherController {
         // macOS 처럼 처음 선택은 '직전 앱' (맨 앞 앱이 아닌 첫 항목).
         let initial = SwitcherSelection.initialIndex(pids: items.map(\.candidate.pid))
         model.selection = SwitcherSelection(count: items.count, columns: columns, initial: initial)
+        if reverse { model.selection.index = max(0, model.selection.count - 1) }
+        state = .pending
+        // 모으는 동안 누른 Tab·방향키를 순서대로 반영.
+        queuedMoves.forEach { $0(&model.selection) }
+        queuedMoves.removeAll()
+        if commitWhenReady { commit(); return }
 
         // 썸네일: 캐시된 것으로 바로 그리고, 없거나 오래된 것만 패널이 뜨기 전(약 0.12초) 동안 한꺼번에 찍는다.
         let windowIDs = items.compactMap { $0.candidate.kind == .appOnly ? nil : $0.candidate.windowID }
@@ -152,20 +181,19 @@ final class SwitcherController {
             }
         } : nil
 
-        state = .pending
-        if temporaryHotKeys { registerTemporaryHotKeys(for: combo) }
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkModifiers() }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + showDelay) { [weak self] in
-            guard let self, self.state == .pending else { return }
+        let delay = max(0, showDelay - (ProcessInfo.processInfo.systemUptime - startedAt))
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.state == .pending, generation == self.generation else { return }
             self.showPanel(on: visible, tile: tile, columns: columns, count: items.count)
         }
     }
 
-    private func move(_ change: (inout SwitcherSelection) -> Void) {
-        guard state != .idle else { return }
-        change(&model.selection)
+    private func move(_ change: @escaping (inout SwitcherSelection) -> Void) {
+        switch state {
+        case .idle: return
+        case .collecting: queuedMoves.append(change)
+        case .pending, .shown: change(&model.selection)
+        }
     }
 
     private func checkModifiers() {
@@ -179,6 +207,13 @@ final class SwitcherController {
     }
 
     private func commit() {
+        if state == .collecting {
+            // 목록이 오면 바로 전환한다.
+            commitWhenReady = true
+            pollTimer?.invalidate()
+            pollTimer = nil
+            return
+        }
         let item = model.selectedItem
         end()
         if let item { WindowActivator.activate(item) }
@@ -186,6 +221,9 @@ final class SwitcherController {
 
     private func end() {
         state = .idle
+        generation += 1
+        queuedMoves.removeAll()
+        commitWhenReady = false
         activeCombo = nil
         pollTimer?.invalidate()
         pollTimer = nil

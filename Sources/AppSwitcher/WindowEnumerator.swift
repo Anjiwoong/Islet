@@ -14,9 +14,10 @@ struct SwitcherItem: Identifiable {
     var appName: String { app.localizedName ?? "" }
 }
 
-@MainActor
+/// 창 목록 수집. 다른 앱에 동기 접근성 호출을 하므로(앱당 최대 0.2초) 메인 스레드 밖에서 부른다.
 enum WindowEnumerator {
-    static func items() -> [SwitcherItem] {
+    /// - Parameter trusted: 손쉬운 사용 권한 여부 (메인에서 확인해 넘긴다).
+    static func items(trusted: Bool) -> [SwitcherItem] {
         let myPID = ProcessInfo.processInfo.processIdentifier
         let apps = NSWorkspace.shared.runningApplications.filter {
             $0.activationPolicy == .regular && $0.processIdentifier != myPID && !$0.isTerminated
@@ -26,7 +27,6 @@ enum WindowEnumerator {
         let ordered = apps.sorted { ($0.processIdentifier == front ? 0 : 1) < ($1.processIdentifier == front ? 0 : 1) }
         let appsByPID = Dictionary(uniqueKeysWithValues: ordered.map { ($0.processIdentifier, $0) })
 
-        let trusted = Permission.accessibility.isGranted
         var axElements: [CGWindowID: AXUIElement] = [:]
         var axRecords: [CGWindowID: AXWindowRecord] = [:]
         if trusted {

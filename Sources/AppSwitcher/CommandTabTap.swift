@@ -7,8 +7,11 @@ import Foundation
 /// ⌘Tab 키다운을 삼켜 macOS 기본 앱 전환기가 뜨지 않게 하고, 스위처가 열려 있는 동안에는
 /// ⌘ 를 누른 채 누르는 Tab/⇧Tab/`/방향키/Esc/↩ 도 삼켜서 스위처 조작으로 쓴다.
 /// ⌘Q·⌘W 등 그 밖의 키는 그대로 통과시킨다. 손쉬운 사용 권한이 없으면 탭 생성이 실패한다.
-@MainActor
-final class CommandTabTap {
+///
+/// 탭은 전용 스레드의 런루프에서 돈다. 모든 키 입력이 이 콜백을 거쳐 다음 앱으로 가므로, 메인 스레드가
+/// 다른 일(다른 앱 접근성 조회 등)로 잠깐 멈춰도 맥 전체 키 입력이 늦어지지 않게 하기 위해서다.
+/// 콜백은 순수 판단(`decide`)과 잠금으로 보호한 상태만 읽고, 스위처 조작은 메인 큐로 넘긴다.
+final class CommandTabTap: @unchecked Sendable {
     enum Action: Equatable {
         case pass
         /// 이벤트만 삼킨다 (짝이 되는 keyUp 등).
@@ -17,18 +20,54 @@ final class CommandTabTap {
         case next, previous, up, down, cancel, commit
     }
 
-    var onAction: ((Action) -> Void)?
-    /// 스위처가 열려 있는지 (탭이 조작 키를 가로챌지 판단).
-    var isSwitcherActive: () -> Bool = { false }
+    /// 스위처 조작 (메인 스레드에서 불린다).
+    var onAction: (@MainActor (Action) -> Void)?
 
+    private let lock = NSLock()
+    /// 스위처가 열려 있는지 (메인에서 설정, 탭 스레드에서 읽음).
+    private var switcherOpen = false
+    /// ⌘Tab 을 눌러 스위처를 여는 중 (탭 스레드에서 켜고, 메인에서 처리하면 끈다).
+    private var beginPending = false
     private var tap: CFMachPort?
-    private var source: CFRunLoopSource?
+    private var runLoop: CFRunLoop?
 
-    var isRunning: Bool { tap != nil }
+    var isRunning: Bool { lock.withLock { tap != nil } }
+
+    /// 스위처가 열리고 닫힐 때 메인에서 알려 준다.
+    func setSwitcherOpen(_ open: Bool) { lock.withLock { switcherOpen = open } }
+
+    /// ⌘Tab 처리를 메인에서 시작했으면 '여는 중' 표시를 끈다.
+    func beginHandled() { lock.withLock { beginPending = false } }
 
     /// 탭 생성. 권한이 없으면 false (이때 macOS 기본 ⌘Tab 이 그대로 동작한다).
     func start() -> Bool {
-        guard tap == nil else { return true }
+        guard !isRunning else { return true }
+        let ready = DispatchSemaphore(value: 0)
+        let thread = Thread { [weak self] in
+            guard let self else { ready.signal(); return }
+            self.runTapLoop(ready: ready)
+        }
+        thread.name = "Islet.CommandTabTap"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        ready.wait()
+        return isRunning
+    }
+
+    func stop() {
+        let (tap, runLoop): (CFMachPort?, CFRunLoop?) = lock.withLock {
+            defer { self.tap = nil; self.runLoop = nil; beginPending = false }
+            return (self.tap, self.runLoop)
+        }
+        if let tap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+        }
+        if let runLoop { CFRunLoopStop(runLoop) }
+    }
+
+    /// 탭 스레드 본체: 탭을 만들어 이 스레드 런루프에 붙이고, `stop()` 까지 돈다.
+    private func runTapLoop(ready: DispatchSemaphore) {
         let mask = (CGEventMask(1) << CGEventType.keyDown.rawValue) | (CGEventMask(1) << CGEventType.keyUp.rawValue)
         let refcon = Unmanaged.passUnretained(self).toOpaque()
         guard let tap = CGEvent.tapCreate(
@@ -37,47 +76,56 @@ final class CommandTabTap {
             callback: { _, type, event, refcon in
                 guard let refcon else { return Unmanaged.passUnretained(event) }
                 let me = Unmanaged<CommandTabTap>.fromOpaque(refcon).takeUnretainedValue()
-                return MainActor.assumeIsolated { me.handle(type: type, event: event) }
+                return me.handle(type: type, event: event)
             },
-            userInfo: refcon) else { return false }
+            userInfo: refcon) else {
+            ready.signal()
+            return
+        }
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        let loop = CFRunLoopGetCurrent()
+        CFRunLoopAddSource(loop, source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
-        self.tap = tap
-        self.source = source
-        return true
-    }
-
-    func stop() {
-        guard let tap else { return }
-        CGEvent.tapEnable(tap: tap, enable: false)
-        if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
-        CFMachPortInvalidate(tap)
-        self.tap = nil
-        source = nil
+        lock.withLock {
+            self.tap = tap
+            self.runLoop = loop
+        }
+        ready.signal()
+        // stop() 이 탭을 무효화하고(소스가 빠짐) 런루프를 멈추면 돌아온다. 그동안 self 는 이 스레드가 붙잡고 있다
+        // (콜백이 unretained 포인터를 쓰므로).
+        CFRunLoopRun()
+        CFRunLoopRemoveSource(loop, source, .commonModes)
     }
 
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         // 콜백이 느리거나 사용자 입력으로 탭이 꺼지면 바로 다시 켠다.
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            if let tap = lock.withLock({ self.tap }) { CGEvent.tapEnable(tap: tap, enable: true) }
             return Unmanaged.passUnretained(event)
         }
-        let action = Self.decide(type: type, keyCode: Int(event.getIntegerValueField(.keyboardEventKeycode)),
-                                 flags: event.flags, switcherActive: isSwitcherActive())
+        let keyCode = Int(event.getIntegerValueField(.keyboardEventKeycode))
+        let action: Action = lock.withLock {
+            let action = Self.decide(type: type, keyCode: keyCode, flags: event.flags, switcherActive: switcherOpen || beginPending)
+            // 메인이 스위처를 열기 전에 이어 들어온 Tab 도 '다음'으로 처리되도록 바로 표시한다.
+            if case .begin = action { beginPending = true }
+            return action
+        }
         switch action {
         case .pass:
             return Unmanaged.passUnretained(event)
         case .swallow:
             return nil
         default:
-            onAction?(action)
+            // 순서는 메인 큐 FIFO 로 유지된다.
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated { self?.onAction?(action) }
+            }
             return nil
         }
     }
 
     /// 이벤트 하나를 어떻게 처리할지 (순수 함수 — 테스트 대상).
-    nonisolated static func decide(type: CGEventType, keyCode: Int, flags: CGEventFlags, switcherActive: Bool) -> Action {
+    static func decide(type: CGEventType, keyCode: Int, flags: CGEventFlags, switcherActive: Bool) -> Action {
         guard type == .keyDown || type == .keyUp else { return .pass }
         let command = flags.contains(.maskCommand)
         // ⌃·⌥ 가 함께 눌린 조합(⌘⌥Tab 등)은 건드리지 않는다.

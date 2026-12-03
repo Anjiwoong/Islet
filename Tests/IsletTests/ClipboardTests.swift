@@ -218,3 +218,21 @@ final class ClipboardTests: XCTestCase {
         XCTAssertEqual(h.items.map(\.text), ["Tr0ub4dor&3"])
     }
 }
+
+final class ClipboardImageConversionTests: XCTestCase {
+    func testConvertsTIFFToPNGOffMain() throws {
+        let image = NSImage(size: NSSize(width: 3, height: 2), flipped: false) { rect in
+            NSColor.systemTeal.setFill(); rect.fill(); return true
+        }
+        let tiff = try XCTUnwrap(image.tiffRepresentation)
+        let done = expectation(description: "변환")
+        DispatchQueue.global().async {
+            let converted = ClipboardMonitor.pngImage(from: tiff)
+            XCTAssertNotNil(converted)
+            XCTAssertEqual(converted?.png.prefix(4), Data([0x89, 0x50, 0x4E, 0x47]))
+            XCTAssertNil(ClipboardMonitor.pngImage(from: Data("not an image".utf8)))
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+    }
+}
