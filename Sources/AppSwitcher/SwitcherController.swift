@@ -10,7 +10,10 @@ import IsletCore
 /// → 수정키를 떼면 선택한 창을 앞으로. 수정키 해제는 권한이 필요 없는 `CGEventSource.flagsState` 폴링으로 감지한다.
 /// - ⌘Tab: CGEventTap(CommandTabTap)으로 가로채고 조작 키도 탭에서 처리. 권한이 없으면 탭을 만들지 못하고
 ///   macOS 기본 ⌘Tab 이 그대로 동작하며, 권한이 생기면 3초 안에 자동으로 다시 시도한다.
-/// - 직접 지정: Carbon 전역 단축키 + 스위처가 열려 있는 동안만 ⇧Tab·방향키·Esc·↩ 임시 단축키.
+/// - 직접 지정: Carbon 전역 단축키 + 스위처가 열려 있는 동안만 ⇧Tab·방향키·Esc·↩·W·M·Q·H 임시 단축키.
+/// - 패널이 열려 있는 동안 W 창 닫기 · M 최소화 · Q 앱 종료 · H 숨기기를 고른 항목에 하고, 목록을 바로 고친 뒤
+///   잠시 뒤 다시 모아 실제 결과(저장 확인 창 등)에 맞춘다.
+/// - ⌘` (설정): 맨 앞 앱의 창만 담은 스위처.
 @MainActor
 final class SwitcherController {
     /// collecting: 창 목록을 백그라운드에서 모으는 중 · pending: 목록은 있고 패널을 띄우기 전 · shown: 패널 표시 중.
@@ -32,6 +35,11 @@ final class SwitcherController {
     private var tempTokens: [HotKeyCenter.Token] = []
     private var pollTimer: Timer?
     private var thumbnailTask: Task<Void, Never>?
+    /// ⌘` 로 연 스위처: 이 앱의 창만 보여 준다.
+    private var sameAppPID: pid_t?
+    /// 정리 동작 뒤 목록 다시 모으기.
+    private var refreshWork: DispatchWorkItem?
+    private var panelLayout: (visible: CGRect, tile: CGSize)?
     private var activeCombo: KeyCombo?
     private lazy var panel = makePanel()
     private let commandTab = CommandTabTap()
@@ -54,6 +62,7 @@ final class SwitcherController {
     func registerHotKey() {
         unregisterHotKey()
         store.registrationError = nil
+        commandTab.setSameAppShortcut(store.settings.sameAppShortcut)
         if store.settings.trigger == .commandTab {
             startCommandTab()
             return
@@ -103,6 +112,16 @@ final class SwitcherController {
             defer { commandTab.beginHandled() }
             guard state == .idle else { return }
             begin(combo: Self.commandTabCombo, temporaryHotKeys: false, reverse: reverse)
+        case .beginSameApp(let reverse):
+            defer { commandTab.beginHandled() }
+            guard state == .idle else { return }
+            let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            guard let front, front != ProcessInfo.processInfo.processIdentifier else { NSSound.beep(); return }
+            begin(combo: Self.commandTabCombo, temporaryHotKeys: false, reverse: reverse, sameAppPID: front)
+        case .closeWindow: perform(.closeWindow)
+        case .minimizeWindow: perform(.minimize)
+        case .quitApp: perform(.quitApp)
+        case .hideApp: perform(.hideApp)
         case .next: move { $0.next() }
         case .previous: move { $0.previous() }
         case .up: move { $0.up() }
@@ -120,8 +139,9 @@ final class SwitcherController {
         if state == .idle { begin(combo: combo, temporaryHotKeys: true) } else { move { $0.next() } }
     }
 
-    private func begin(combo: KeyCombo, temporaryHotKeys: Bool, reverse: Bool = false) {
+    private func begin(combo: KeyCombo, temporaryHotKeys: Bool, reverse: Bool = false, sameAppPID: pid_t? = nil) {
         activeCombo = combo
+        self.sameAppPID = sameAppPID
         state = .collecting
         queuedMoves.removeAll()
         commitWhenReady = false
@@ -132,14 +152,21 @@ final class SwitcherController {
         pollTimer = Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkModifiers() }
         }
-        // 창 목록 수집은 실행 중인 모든 앱에 동기 접근성 호출을 하므로(응답 없는 앱은 최대 0.2초) 메인 밖에서 한다.
+        collect { [weak self] items in
+            self?.present(items, generation: generation, reverse: reverse, startedAt: startedAt)
+        }
+    }
+
+    /// 창 목록 수집은 실행 중인 모든 앱에 동기 접근성 호출을 하므로(응답 없는 앱은 최대 0.2초) 메인 밖에서 한다.
+    /// ⌘` 로 열었으면 그 앱의 창만 남긴다.
+    private func collect(_ completion: @escaping @MainActor ([SwitcherItem]) -> Void) {
         let trusted = Permission.accessibility.isGranted
-        Self.collectQueue.async { [weak self] in
-            let items = WindowEnumerator.items(trusted: trusted)
+        let pid = sameAppPID
+        Self.collectQueue.async {
+            var items = WindowEnumerator.items(trusted: trusted)
+            if let pid { items = SwitcherEdit.sameApp(items.map(\.candidate), pid: pid).map { items[$0] } }
             DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    self?.present(items, generation: generation, reverse: reverse, startedAt: startedAt)
-                }
+                MainActor.assumeIsolated { completion(items) }
             }
         }
     }
@@ -157,8 +184,8 @@ final class SwitcherController {
                                                 availableWidth: visible.width * 0.9 - SwitcherMetrics.padding * 2)
         model.items = items
         model.showThumbnails = thumbnails
-        // macOS 처럼 처음 선택은 '직전 앱' (맨 앞 앱이 아닌 첫 항목).
-        let initial = SwitcherSelection.initialIndex(pids: items.map(\.candidate.pid))
+        // macOS 처럼 처음 선택은 '직전 앱' (맨 앞 앱이 아닌 첫 항목). 같은 앱 창끼리면 두 번째 창.
+        let initial = sameAppPID != nil ? min(1, items.count - 1) : SwitcherSelection.initialIndex(pids: items.map(\.candidate.pid))
         model.selection = SwitcherSelection(count: items.count, columns: columns, initial: initial)
         if reverse { model.selection.index = max(0, model.selection.count - 1) }
         state = .pending
@@ -184,8 +211,58 @@ final class SwitcherController {
         let delay = max(0, showDelay - (ProcessInfo.processInfo.systemUptime - startedAt))
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, self.state == .pending, generation == self.generation else { return }
-            self.showPanel(on: visible, tile: tile, columns: columns, count: items.count)
+            // 그사이 W·Q 등으로 목록이 바뀌었을 수 있으니 지금 목록으로.
+            self.showPanel(on: visible, tile: tile, columns: self.model.selection.columns, count: self.model.items.count)
         }
+        panelLayout = (visible, tile)
+    }
+
+    // MARK: - 스위처 안 정리 (W·M·Q·H)
+
+    private func perform(_ operation: SwitcherOperation) {
+        // 목록을 모으는 중에는 무엇을 골랐는지 아직 보이지 않으므로 하지 않는다.
+        guard state == .pending || state == .shown, let item = model.selectedItem else { return }
+        guard let edit = SwitcherEdit.apply(operation, to: model.items.map(\.candidate), selected: model.selection.index),
+              WindowActivator.perform(operation, on: item) else {
+            NSSound.beep()
+            return
+        }
+        let items = edit.kept.map { index in
+            edit.kinds[index].map { model.items[index].with(kind: $0) } ?? model.items[index]
+        }
+        guard !items.isEmpty else { end(); return }
+        apply(items, selection: edit.selection)
+        scheduleRefresh()
+    }
+
+    /// 목록을 바꾸고 패널 크기를 다시 맞춘다.
+    private func apply(_ items: [SwitcherItem], selection: Int) {
+        guard let layout = panelLayout else { return }
+        let columns = SwitcherSelection.columns(count: items.count, tileWidth: layout.tile.width, spacing: SwitcherMetrics.spacing,
+                                                availableWidth: layout.visible.width * 0.9 - SwitcherMetrics.padding * 2)
+        model.items = items
+        model.selection = SwitcherSelection(count: items.count, columns: columns, initial: selection)
+        if state == .shown { resizePanel(on: layout.visible, tile: layout.tile, columns: columns, count: items.count) }
+    }
+
+    /// 앱이 창을 실제로 닫았는지(저장 확인 창 등) 잠시 뒤 다시 모아 맞춘다.
+    private func scheduleRefresh() {
+        refreshWork?.cancel()
+        let generation = generation
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, generation == self.generation, self.state == .pending || self.state == .shown else { return }
+                self.collect { [weak self] items in
+                    guard let self, generation == self.generation, self.state == .pending || self.state == .shown else { return }
+                    guard !items.isEmpty else { self.end(); return }
+                    let index = SwitcherEdit.reselect(ids: items.map(\.id), previousID: self.model.selectedItem?.id,
+                                                      previousIndex: self.model.selection.index)
+                    self.apply(items, selection: index)
+                }
+            }
+        }
+        refreshWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
     }
 
     private func move(_ change: @escaping (inout SwitcherSelection) -> Void) {
@@ -225,6 +302,10 @@ final class SwitcherController {
         queuedMoves.removeAll()
         commitWhenReady = false
         activeCombo = nil
+        sameAppPID = nil
+        panelLayout = nil
+        refreshWork?.cancel()
+        refreshWork = nil
         pollTimer?.invalidate()
         pollTimer = nil
         thumbnailTask?.cancel()
@@ -243,6 +324,10 @@ final class SwitcherController {
             (UInt32(kVK_DownArrow), mods, { [weak self] in self?.move { $0.down() } }),
             (UInt32(kVK_Escape), mods, { [weak self] in self?.end() }),
             (UInt32(kVK_Return), mods, { [weak self] in self?.commit() }),
+            (UInt32(kVK_ANSI_W), mods, { [weak self] in self?.perform(.closeWindow) }),
+            (UInt32(kVK_ANSI_M), mods, { [weak self] in self?.perform(.minimize) }),
+            (UInt32(kVK_ANSI_Q), mods, { [weak self] in self?.perform(.quitApp) }),
+            (UInt32(kVK_ANSI_H), mods, { [weak self] in self?.perform(.hideApp) }),
         ]
         if mods & UInt32(shiftKey) == 0 {
             keys.append((combo.keyCode, mods | UInt32(shiftKey), { [weak self] in self?.move { $0.previous() } }))
@@ -257,14 +342,21 @@ final class SwitcherController {
 
     // MARK: - 패널
 
-    private func showPanel(on visible: CGRect, tile: CGSize, columns: Int, count: Int) {
-        state = .shown
+    private static func panelFrame(on visible: CGRect, tile: CGSize, columns: Int, count: Int) -> CGRect {
         let rows = Int(ceil(Double(count) / Double(columns)))
         let p = SwitcherMetrics.padding, s = SwitcherMetrics.spacing
         let width = CGFloat(columns) * tile.width + CGFloat(columns - 1) * s + p * 2
         let height = min(CGFloat(rows) * tile.height + CGFloat(rows - 1) * s + p * 2, visible.height * 0.8)
-        let frame = CGRect(x: (visible.midX - width / 2).rounded(), y: (visible.midY - height / 2).rounded(), width: width, height: height)
-        panel.setFrame(frame, display: true)
+        return CGRect(x: (visible.midX - width / 2).rounded(), y: (visible.midY - height / 2).rounded(), width: width, height: height)
+    }
+
+    private func resizePanel(on visible: CGRect, tile: CGSize, columns: Int, count: Int) {
+        panel.setFrame(Self.panelFrame(on: visible, tile: tile, columns: columns, count: count), display: true)
+    }
+
+    private func showPanel(on visible: CGRect, tile: CGSize, columns: Int, count: Int) {
+        state = .shown
+        panel.setFrame(Self.panelFrame(on: visible, tile: tile, columns: columns, count: count), display: true)
         // 첫 표시는 짧은 페이드인 한 번.
         panel.alphaValue = 0
         panel.orderFrontRegardless()

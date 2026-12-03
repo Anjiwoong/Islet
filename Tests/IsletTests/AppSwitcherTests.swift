@@ -151,8 +151,11 @@ final class CommandTabDecisionTests: XCTestCase {
     }
 
     func testOtherCommandShortcutsPassThrough() {
-        for key in [kVK_ANSI_Q, kVK_ANSI_W, kVK_ANSI_C, kVK_ANSI_V, kVK_Space] {
+        for key in [kVK_ANSI_Q, kVK_ANSI_W, kVK_ANSI_M, kVK_ANSI_H, kVK_ANSI_C, kVK_ANSI_V, kVK_Space] {
             XCTAssertEqual(d(.keyDown, key, .maskCommand, active: false), .pass)
+            XCTAssertEqual(d(.keyUp, key, .maskCommand, active: false), .pass)
+        }
+        for key in [kVK_ANSI_C, kVK_ANSI_V, kVK_Space] {
             XCTAssertEqual(d(.keyDown, key, .maskCommand, active: true), .pass)
         }
         XCTAssertEqual(d(.keyDown, kVK_Tab, [], active: false), .pass)                           // 그냥 Tab
@@ -160,6 +163,92 @@ final class CommandTabDecisionTests: XCTestCase {
         XCTAssertEqual(d(.keyDown, kVK_Tab, [.maskCommand, .maskAlternate], active: false), .pass) // ⌘⌥Tab
         XCTAssertEqual(d(.keyDown, kVK_Tab, [.maskCommand, .maskControl], active: false), .pass)
         XCTAssertEqual(d(.flagsChanged, kVK_Command, .maskCommand, active: true), .pass)
+    }
+}
+
+final class SwitcherCleanupTests: XCTestCase {
+    typealias A = CommandTabTap.Action
+
+    func testCleanupKeysWhileOpen() {
+        let cmd = CGEventFlags.maskCommand
+        XCTAssertEqual(CommandTabTap.decide(type: .keyDown, keyCode: kVK_ANSI_W, flags: cmd, switcherActive: true), .closeWindow)
+        XCTAssertEqual(CommandTabTap.decide(type: .keyDown, keyCode: kVK_ANSI_M, flags: cmd, switcherActive: true), .minimizeWindow)
+        XCTAssertEqual(CommandTabTap.decide(type: .keyDown, keyCode: kVK_ANSI_Q, flags: cmd, switcherActive: true), .quitApp)
+        XCTAssertEqual(CommandTabTap.decide(type: .keyDown, keyCode: kVK_ANSI_H, flags: cmd, switcherActive: true), .hideApp)
+        // 짝이 되는 keyUp 도 앱으로 가지 않게
+        XCTAssertEqual(CommandTabTap.decide(type: .keyUp, keyCode: kVK_ANSI_Q, flags: cmd, switcherActive: true), .swallow)
+        // ⌘⇧W 등은 그대로
+        XCTAssertEqual(CommandTabTap.decide(type: .keyDown, keyCode: kVK_ANSI_W, flags: [.maskCommand, .maskShift], switcherActive: true), .pass)
+    }
+
+    func testSameAppGrave() {
+        let cmd = CGEventFlags.maskCommand
+        // 설정을 끄면 macOS 기본 ⌘`
+        XCTAssertEqual(CommandTabTap.decide(type: .keyDown, keyCode: kVK_ANSI_Grave, flags: cmd, switcherActive: false), .pass)
+        XCTAssertEqual(CommandTabTap.decide(type: .keyUp, keyCode: kVK_ANSI_Grave, flags: cmd, switcherActive: false), .pass)
+        // 켜면 같은 앱 스위처
+        XCTAssertEqual(CommandTabTap.decide(type: .keyDown, keyCode: kVK_ANSI_Grave, flags: cmd, switcherActive: false, sameAppShortcut: true),
+                       .beginSameApp(reverse: false))
+        XCTAssertEqual(CommandTabTap.decide(type: .keyDown, keyCode: kVK_ANSI_Grave, flags: [.maskCommand, .maskShift], switcherActive: false,
+                                            sameAppShortcut: true), .beginSameApp(reverse: true))
+        XCTAssertEqual(CommandTabTap.decide(type: .keyUp, keyCode: kVK_ANSI_Grave, flags: cmd, switcherActive: false, sameAppShortcut: true), .swallow)
+        // ⌘` 로 열었으면 ` 가 다음, ⌘Tab 으로 열었으면 ` 가 이전
+        XCTAssertEqual(CommandTabTap.decide(type: .keyDown, keyCode: kVK_ANSI_Grave, flags: cmd, switcherActive: true,
+                                            sameAppShortcut: true, sameAppMode: true), .next)
+        XCTAssertEqual(CommandTabTap.decide(type: .keyDown, keyCode: kVK_ANSI_Grave, flags: [.maskCommand, .maskShift], switcherActive: true,
+                                            sameAppShortcut: true, sameAppMode: true), .previous)
+        XCTAssertEqual(CommandTabTap.decide(type: .keyDown, keyCode: kVK_ANSI_Grave, flags: cmd, switcherActive: true,
+                                            sameAppShortcut: true, sameAppMode: false), .previous)
+    }
+
+    private func c(_ pid: pid_t, _ wid: CGWindowID?, _ kind: SwitcherCandidate.Kind) -> SwitcherCandidate {
+        SwitcherCandidate(pid: pid, windowID: wid, title: "", kind: kind)
+    }
+
+    func testCloseRemovesAndSelectsNext() {
+        let items = [c(1, 10, .visible), c(2, 20, .visible), c(2, 21, .minimized), c(3, nil, .appOnly)]
+        let r = SwitcherEdit.apply(.closeWindow, to: items, selected: 1)
+        XCTAssertEqual(r?.kept, [0, 2, 3])
+        XCTAssertEqual(r?.selection, 1) // 지운 자리의 다음 항목(21)
+        // 맨 끝을 지우면 새 맨 끝
+        XCTAssertEqual(SwitcherEdit.apply(.closeWindow, to: [c(1, 10, .visible), c(2, 20, .visible)], selected: 1)?.selection, 0)
+        // 창 없는 앱·다른 Space 창은 닫을 수 없음
+        XCTAssertNil(SwitcherEdit.apply(.closeWindow, to: items, selected: 3))
+        XCTAssertNil(SwitcherEdit.apply(.closeWindow, to: [c(1, 10, .otherSpace)], selected: 0))
+        XCTAssertNil(SwitcherEdit.apply(.closeWindow, to: [], selected: 0))
+    }
+
+    func testMinimizeTogglesKind() {
+        let items = [c(1, 10, .visible), c(1, 11, .minimized), c(2, nil, .appOnly)]
+        XCTAssertEqual(SwitcherEdit.apply(.minimize, to: items, selected: 0)?.kinds, [0: .minimized])
+        XCTAssertEqual(SwitcherEdit.apply(.minimize, to: items, selected: 1)?.kinds, [1: .visible])
+        XCTAssertNil(SwitcherEdit.apply(.minimize, to: items, selected: 2))
+    }
+
+    func testQuitRemovesAllWindowsOfApp() {
+        let items = [c(1, 10, .visible), c(2, 20, .visible), c(1, 11, .visible), c(3, 30, .visible)]
+        let r = SwitcherEdit.apply(.quitApp, to: items, selected: 2)
+        XCTAssertEqual(r?.kept, [1, 3])
+        XCTAssertEqual(r?.selection, 1) // 지운 자리 다음(3)
+        XCTAssertEqual(SwitcherEdit.apply(.quitApp, to: [c(1, 10, .visible)], selected: 0)?.kept, [])
+        XCTAssertEqual(SwitcherEdit.apply(.hideApp, to: items, selected: 2)?.kept, [0, 1, 2, 3])
+    }
+
+    func testReselectAndSameApp() {
+        XCTAssertEqual(SwitcherEdit.reselect(ids: ["a", "b", "c"], previousID: "c", previousIndex: 0), 2)
+        XCTAssertEqual(SwitcherEdit.reselect(ids: ["a", "b"], previousID: "z", previousIndex: 5), 1)
+        XCTAssertEqual(SwitcherEdit.reselect(ids: [], previousID: nil, previousIndex: 3), 0)
+        let items = [c(1, 10, .visible), c(2, 20, .visible), c(1, 11, .otherSpace), c(1, nil, .appOnly)]
+        XCTAssertEqual(SwitcherEdit.sameApp(items, pid: 1), [0, 2])
+        XCTAssertEqual(SwitcherEdit.sameApp(items, pid: nil), [])
+    }
+
+    func testSettingsDecodeKeepsOlderValues() throws {
+        let old = #"{"trigger":"custom","showThumbnails":false,"version":2}"#
+        let settings = try JSONDecoder().decode(AppSwitcherStore.Settings.self, from: Data(old.utf8))
+        XCTAssertEqual(settings.trigger, .custom)
+        XCTAssertFalse(settings.showThumbnails)
+        XCTAssertTrue(settings.sameAppShortcut)
     }
 }
 

@@ -2,7 +2,7 @@ import Combine
 import SwiftUI
 import IsletCore
 
-/// Alt-Tab 방식 창 전환기.
+/// 창 단위 전환기 (⌘Tab 대체, 창 미리보기).
 @MainActor
 public final class AppSwitcherFeature: IsletFeature {
     public let id = "appSwitcher"
@@ -65,6 +65,13 @@ struct AppSwitcherSettingsView: View {
                 if let error = store.registrationError {
                     Text(error).font(.caption).foregroundStyle(.red)
                 }
+                if store.settings.trigger == .commandTab {
+                    Toggle(isOn: $store.settings.sameAppShortcut) {
+                        Text("⌘` 로 지금 앱의 창끼리 전환")
+                        Text("맨 앞 앱의 창(최소화·다른 Space 포함)만 담은 스위처를 엽니다. 끄면 macOS 기본 ⌘` 가 동작합니다.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 Toggle("창 썸네일 표시", isOn: $store.settings.showThumbnails)
                 if store.settings.showThumbnails {
                     PermissionNotice(.screenRecording, reason: "창 썸네일을 보여 주려면 필요합니다. 권한이 없으면 앱 아이콘만 표시합니다.")
@@ -73,10 +80,14 @@ struct AppSwitcherSettingsView: View {
                     Text("Tab / ⇧Tab / ⌘` · ← → ↑ ↓ 이동 · ↩ 바로 전환 · Esc 취소 · 클릭으로 선택")
                         .foregroundStyle(.secondary)
                 }
+                LabeledContent("고른 항목 정리") {
+                    Text("W 창 닫기 · M 최소화(다시 누르면 되돌리기) · H 앱 숨기기 · Q 앱 종료")
+                        .foregroundStyle(.secondary)
+                }
             }
             .formStyle(.grouped)
 
-            Text("최소화된 창(−), 다른 Space 의 창(⧉), 창이 없는 앱도 함께 표시합니다. ⌘Tab 가로채기에는 손쉬운 사용 권한이 필요하고, 권한이 없으면 macOS 기본 ⌘Tab 이 그대로 동작합니다. ⌘Q·⌘W 등 다른 ⌘ 조합은 영향을 받지 않습니다.")
+            Text("최소화된 창(−), 다른 Space 의 창(⧉), 창이 없는 앱도 함께 표시합니다. ⌘Tab 가로채기에는 손쉬운 사용 권한이 필요하고, 권한이 없으면 macOS 기본 ⌘Tab 이 그대로 동작합니다. 수정키를 누른 채 W·M·H·Q 를 누르면 패널에서 고른 항목에 적용되고 목록이 바로 바뀝니다(저장하지 않은 문서가 있으면 그 앱이 확인 창을 띄웁니다). 스위처가 닫혀 있을 때 ⌘Q·⌘W 등 다른 ⌘ 조합은 영향을 받지 않습니다.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             Spacer()

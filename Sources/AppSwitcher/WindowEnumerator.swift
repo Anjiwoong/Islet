@@ -11,6 +11,13 @@ struct SwitcherItem: Identifiable {
     let axWindow: AXUIElement?
 
     var title: String { candidate.title }
+
+    /// 종류만 바꾼 항목 (스위처 안에서 최소화·되돌리기 직후).
+    func with(kind: SwitcherCandidate.Kind) -> SwitcherItem {
+        var candidate = candidate
+        candidate.kind = kind
+        return SwitcherItem(id: id, candidate: candidate, app: app, icon: icon, axWindow: axWindow)
+    }
     var appName: String { app.localizedName ?? "" }
 }
 

@@ -128,3 +128,65 @@ public struct SwitcherSelection: Equatable, Sendable {
         return max(1, min(count, fit))
     }
 }
+
+/// 스위처 안에서 고른 항목에 하는 일 (W·M·Q·H).
+public enum SwitcherOperation: Equatable, Sendable {
+    case closeWindow, minimize, quitApp, hideApp
+}
+
+/// 스위처 안 정리 동작 뒤 목록을 바로 고치는 규칙 (순수 로직 — 테스트 대상).
+///
+/// 실제 결과(저장 안 한 문서 확인 창 등)는 잠시 뒤 다시 모은 목록으로 맞추고, 여기서는 누르자마자 보일 모양만 정한다.
+public enum SwitcherEdit {
+    public struct Result: Equatable, Sendable {
+        /// 남는 항목의 원래 위치 (순서대로).
+        public var kept: [Int]
+        /// 종류가 바뀌는 항목 (원래 위치 → 새 종류).
+        public var kinds: [Int: SwitcherCandidate.Kind]
+        /// 새 목록에서 고른 위치.
+        public var selection: Int
+    }
+
+    /// 동작을 할 수 없으면 nil (창이 없는 항목에 창 닫기 등).
+    public static func apply(_ operation: SwitcherOperation, to items: [SwitcherCandidate], selected: Int) -> Result? {
+        guard items.indices.contains(selected) else { return nil }
+        let target = items[selected]
+        let all = Array(items.indices)
+        switch operation {
+        case .closeWindow:
+            // 접근성으로 닫기 단추를 누르므로 지금 Space 의 창·최소화된 창만.
+            guard target.kind == .visible || target.kind == .minimized else { return nil }
+            return removing([selected], from: all, selected: selected)
+        case .minimize:
+            switch target.kind {
+            case .visible: return Result(kept: all, kinds: [selected: .minimized], selection: selected)
+            case .minimized: return Result(kept: all, kinds: [selected: .visible], selection: selected)
+            case .otherSpace, .appOnly: return nil
+            }
+        case .quitApp:
+            let removed = all.filter { items[$0].pid == target.pid }
+            return removing(Set(removed), from: all, selected: selected)
+        case .hideApp:
+            return Result(kept: all, kinds: [:], selection: selected)
+        }
+    }
+
+    /// 지운 자리 다음 항목을 고르고, 맨 끝이었으면 새 맨 끝을 고른다.
+    private static func removing(_ removed: Set<Int>, from all: [Int], selected: Int) -> Result {
+        let kept = all.filter { !removed.contains($0) }
+        let next = kept.firstIndex { $0 > selected } ?? max(kept.count - 1, 0)
+        return Result(kept: kept, kinds: [:], selection: next)
+    }
+
+    /// 다시 모은 목록에서 고를 위치: 같은 항목이 있으면 그것, 없으면 원래 위치(넘치면 맨 끝).
+    public static func reselect(ids: [String], previousID: String?, previousIndex: Int) -> Int {
+        if let previousID, let index = ids.firstIndex(of: previousID) { return index }
+        return min(max(previousIndex, 0), max(ids.count - 1, 0))
+    }
+
+    /// ⌘` : 맨 앞 앱의 창만 (창 없는 앱 항목은 뺀다).
+    public static func sameApp(_ items: [SwitcherCandidate], pid: pid_t?) -> [Int] {
+        guard let pid else { return [] }
+        return items.indices.filter { items[$0].pid == pid && items[$0].kind != .appOnly }
+    }
+}

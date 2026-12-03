@@ -26,6 +26,38 @@ enum WindowActivator {
         }
     }
 
+    // MARK: - 스위처 안 정리 (W·M·Q·H)
+
+    /// 고른 항목에 정리 동작을 한다. 할 수 없으면 false.
+    static func perform(_ operation: SwitcherOperation, on item: SwitcherItem) -> Bool {
+        let app = item.app
+        guard !app.isTerminated else { return false }
+        switch operation {
+        case .closeWindow:
+            // 닫기 단추를 누른다: 저장하지 않은 문서가 있으면 앱이 확인 창을 띄운다.
+            guard let window = item.axWindow, let button = element(window, kAXCloseButtonAttribute) else { return false }
+            return AXUIElementPerformAction(button, kAXPressAction as CFString) == .success
+        case .minimize:
+            guard let window = item.axWindow else { return false }
+            let minimize = item.candidate.kind != .minimized
+            return AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString,
+                                                (minimize ? kCFBooleanTrue : kCFBooleanFalse) as CFTypeRef) == .success
+        case .quitApp:
+            // 일반 종료 요청 (저장 확인은 앱이 한다).
+            return app.terminate()
+        case .hideApp:
+            return app.isHidden ? app.unhide() : app.hide()
+        }
+    }
+
+    private static func element(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
+        AXUIElementSetMessagingTimeout(element, 0.3)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success, let value,
+              CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return (value as! AXUIElement)
+    }
+
     private static func raise(_ window: AXUIElement, pid: pid_t, unminimize: Bool) {
         if unminimize {
             AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
