@@ -22,6 +22,8 @@ public final class IslandFeature: IsletFeature {
     private let mirror = NotificationMirror()
     /// 앱 번들 ID → 그 앱의 마지막 배너 ID (누르면 그 배너를 열기).
     private var lastBanner: [String: String] = [:]
+    /// 아일랜드가 날개로 실제로 보여 준 배너 ID (이것만 시스템 배너를 숨긴다).
+    private var shownBannerIDs: [String: Date] = [:]
     private var installedApps: [InstalledApp] = []
     private var permissionTimer: Timer?
     private let power = PowerMonitor()
@@ -67,8 +69,10 @@ public final class IslandFeature: IsletFeature {
         }
         mirror.onBanner = { [weak self] banner in self?.handle(banner) }
         mirror.shouldHideNative = { [weak self] banner in
-            guard let self, self.settings.values.showAppNotifications, self.settings.values.hideSystemBanners else { return false }
-            return !self.isExcluded(self.source(of: banner))
+            guard let self else { return false }
+            return SystemBannerPolicy.shouldHide(showAppNotifications: self.settings.values.showAppNotifications,
+                                                 hideSystemBanners: self.settings.values.hideSystemBanners,
+                                                 shownByIsland: self.shownBannerIDs[banner.id] != nil)
         }
         Task.detached(priority: .utility) {
             let apps = AppCatalog.scan()
@@ -113,6 +117,7 @@ public final class IslandFeature: IsletFeature {
 
     public func stop() {
         mirror.stop()
+        shownBannerIDs.removeAll()
         inbox.stopAutoPrune()
         screenshots.stop()
         permissionTimer?.invalidate(); permissionTimer = nil
@@ -166,6 +171,10 @@ public final class IslandFeature: IsletFeature {
                                           title: banner.title, subtitle: banner.subtitle, body: banner.body, bannerID: banner.id)
         inbox.add(item)
         if let bid = app?.bundleIdentifier { lastBanner[bid] = banner.id }
+        // 전체 화면·펼친 상태·아일랜드 창 없음이면 날개가 뜨지 않으므로 시스템 배너를 그대로 둔다.
+        let now = Date()
+        shownBannerIDs = shownBannerIDs.filter { now.timeIntervalSince($0.value) < 15 * 60 }
+        if manager.canShowNow(.appNotification) { shownBannerIDs[banner.id] = now }
         IsletEvents.post(IsletEvent(kind: .appNotification, symbol: "app.badge.fill", title: banner.title,
                                     detail: item.message.isEmpty ? nil : item.message,
                                     appBundleIdentifier: app?.bundleIdentifier,
@@ -281,7 +290,7 @@ struct IslandSettingsView: View {
                     if settings.values.showAppNotifications {
                         Toggle(isOn: $settings.values.hideSystemBanners) {
                             Text("시스템 배너는 숨기고 아일랜드에만 표시")
-                            Text("오른쪽 위 알림 배너를 화면 밖으로 치웁니다. 알림 센터 목록에는 그대로 남고, 알림 센터를 열면 원래대로 돌아옵니다. 제외한 앱은 숨기지 않습니다.")
+                            Text("오른쪽 위 알림 배너를 화면 밖으로 치웁니다. 알림 센터 목록에는 그대로 남고, 알림 센터를 열면 원래대로 돌아옵니다. 제외한 앱, 그리고 전체 화면이거나 아일랜드를 펼쳐 둬서 아일랜드에 뜨지 못한 알림은 숨기지 않습니다.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Stepper(value: $settings.values.notificationSeconds, in: 2...15, step: 1) {

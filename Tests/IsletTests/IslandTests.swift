@@ -403,3 +403,31 @@ final class BannerPlacementTests: XCTestCase {
         XCTAssertNil(store.load())
     }
 }
+
+final class SystemBannerPolicyTests: XCTestCase {
+    typealias S = SystemBannerPolicy.IslandState
+    private let collapsed = S(isExpanded: false, hiddenForFullscreen: false)
+    private let expanded = S(isExpanded: true, hiddenForFullscreen: false)
+    private let fullscreen = S(isExpanded: false, hiddenForFullscreen: true)
+
+    func testIslandCanShowOnlyWhenSomeWindowIsCollapsedAndVisible() {
+        XCTAssertTrue(SystemBannerPolicy.islandCanShow(kindEnabled: true, islands: [collapsed]))
+        XCTAssertTrue(SystemBannerPolicy.islandCanShow(kindEnabled: true, islands: [fullscreen, collapsed]))
+        // 전체 화면이라 숨김
+        XCTAssertFalse(SystemBannerPolicy.islandCanShow(kindEnabled: true, islands: [fullscreen]))
+        // 펼쳐 둔 상태
+        XCTAssertFalse(SystemBannerPolicy.islandCanShow(kindEnabled: true, islands: [expanded]))
+        XCTAssertFalse(SystemBannerPolicy.islandCanShow(kindEnabled: true, islands: [expanded, fullscreen]))
+        // 아일랜드 창이 하나도 없음 (외장 모니터만, 이벤트 대체 표시 꺼짐)
+        XCTAssertFalse(SystemBannerPolicy.islandCanShow(kindEnabled: true, islands: []))
+        // 알림 이벤트 표시를 꺼 둠
+        XCTAssertFalse(SystemBannerPolicy.islandCanShow(kindEnabled: false, islands: [collapsed]))
+    }
+
+    func testHideOnlyWhenIslandShowedIt() {
+        XCTAssertTrue(SystemBannerPolicy.shouldHide(showAppNotifications: true, hideSystemBanners: true, shownByIsland: true))
+        XCTAssertFalse(SystemBannerPolicy.shouldHide(showAppNotifications: true, hideSystemBanners: true, shownByIsland: false))
+        XCTAssertFalse(SystemBannerPolicy.shouldHide(showAppNotifications: true, hideSystemBanners: false, shownByIsland: true))
+        XCTAssertFalse(SystemBannerPolicy.shouldHide(showAppNotifications: false, hideSystemBanners: true, shownByIsland: true))
+    }
+}

@@ -166,6 +166,11 @@ final class IslandWindowController {
         applyVisibility()
     }
 
+    /// 지금 이벤트를 날개로 보여 줄 수 있는 상태인지 (`show(_:)` 와 같은 조건).
+    var displayState: SystemBannerPolicy.IslandState {
+        .init(isExpanded: isExpanded, hiddenForFullscreen: hiddenForFullscreen)
+    }
+
     private func applyVisibility() {
         let show = !hiddenForFullscreen && (!eventsOnly || model.mode.isNotification)
         if show { panel.orderFrontRegardless() } else { panel.orderOut(nil) }
@@ -188,7 +193,7 @@ final class IslandWindowController {
     }
 
     func show(_ event: IsletEvent) {
-        guard !isExpanded, !hiddenForFullscreen else { return }
+        guard displayState.canShowEvent else { return }
         model.event = event
         model.mode = IslandNotice.mode(for: event, collapsedHeight: model.geometry.collapsedHeight)
         applyVisibility()
@@ -381,6 +386,13 @@ final class IslandManager {
         controllers.values.forEach { $0.refreshCollapsed() }
     }
 
+    /// 이 종류의 이벤트를 지금 날개로 보여 줄 아일랜드가 하나라도 있는지.
+    /// 전체 화면 여부는 그 자리에서 다시 확인한다.
+    func canShowNow(_ kind: IsletEvent.Kind) -> Bool {
+        updateFullscreen()
+        return SystemBannerPolicy.islandCanShow(kindEnabled: settings.shows(kind), islands: controllers.values.map(\.displayState))
+    }
+
     func show(_ event: IsletEvent) {
         guard settings.shows(event.kind) else { return }
         if event.kind == .music && !settings.values.showMusic { return }
@@ -463,5 +475,26 @@ struct IslandScreenPlan: Equatable {
             return IslandScreenPlan(screenIDs: [main.id], eventsOnlyID: main.id)
         }
         return IslandScreenPlan(screenIDs: enabled, eventsOnlyID: nil)
+    }
+}
+
+/// 시스템 알림 배너를 숨길지 (순수 로직 — 테스트 대상).
+///
+/// 아일랜드가 그 알림을 날개로 실제로 보여 줬을 때만 숨긴다. 전체 화면이라 아일랜드가 숨었거나,
+/// 펼쳐 둔 상태이거나, 아일랜드 창이 하나도 없으면 시스템 배너를 그대로 둬서 알림을 놓치지 않게 한다.
+enum SystemBannerPolicy {
+    struct IslandState: Equatable {
+        var isExpanded: Bool
+        var hiddenForFullscreen: Bool
+
+        var canShowEvent: Bool { !isExpanded && !hiddenForFullscreen }
+    }
+
+    static func islandCanShow(kindEnabled: Bool, islands: [IslandState]) -> Bool {
+        kindEnabled && islands.contains(where: \.canShowEvent)
+    }
+
+    static func shouldHide(showAppNotifications: Bool, hideSystemBanners: Bool, shownByIsland: Bool) -> Bool {
+        showAppNotifications && hideSystemBanners && shownByIsland
     }
 }
