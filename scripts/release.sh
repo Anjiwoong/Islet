@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Islet 새 버전을 릴리스한다: 버전 올리기 → 빌드(릴리스 인증서) → zip → EdDSA 서명 → appcast.xml 갱신·서명
-# → SHA-256 계산 → 커밋·태그 → GitHub 릴리스(노트에 체크섬·인증서 지문).
+# Islet 새 버전을 릴리스한다: 단위 테스트 → 버전 올리기 → 빌드(릴리스 인증서) → 실행 확인(스냅샷 모드) → zip
+# → EdDSA 서명 → appcast.xml 갱신·서명 → SHA-256 계산 → 커밋·태그 → GitHub 릴리스(노트에 체크섬·인증서 지문).
 # 자세한 설명: docs/RELEASING.md
 #
 # 사용법: scripts/release.sh <버전> [--notes 파일.md] [--build 번호] [--dry-run]
-#   예) scripts/release.sh 1.1.0 --notes notes/1.1.0.md
+#   예) scripts/release.sh 1.3.0 --notes docs/release-notes/1.3.0.md
 #   --dry-run  : 빌드·zip·서명·appcast 갱신까지만 (커밋·푸시·릴리스 안 함, Info.plist 버전은 끝나면 원래대로)
 #   --build N  : CFBundleVersion 직접 지정 (기본: 지금 값 + 1)
 # 환경변수 (시험용)
@@ -57,6 +57,17 @@ fi
 PUBLIC_KEY="$("$SPARKLE_BIN/generate_keys" --account "$ACCOUNT" -p)"
 [ "$PUBLIC_KEY" = "$($PB -c 'Print :SUPublicEDKey' "$PLIST")" ] || { echo "키체인 공개키와 Info.plist 의 SUPublicEDKey 가 다릅니다." >&2; exit 1; }
 
+# 0) 단위 테스트 — 깨진 채로 자동 업데이트에 나가지 않게
+echo "▶ swift test"
+TEST_LOG="$(mktemp)"
+if ! swift test >"$TEST_LOG" 2>&1; then
+  grep -E 'error:|failed' "$TEST_LOG" | tail -n 20 >&2 || true
+  echo "테스트가 실패했습니다 (전체 로그: $TEST_LOG). 고친 뒤 다시 실행하세요." >&2
+  exit 1
+fi
+grep -E '^\s*Executed [0-9]+ tests' "$TEST_LOG" | tail -n 1 || true
+rm -f "$TEST_LOG"
+
 # 1) 버전 올리기
 CURRENT_BUILD="$($PB -c 'Print :CFBundleVersion' "$PLIST")"
 CURRENT_VERSION="$($PB -c 'Print :CFBundleShortVersionString' "$PLIST")"
@@ -75,6 +86,19 @@ ISLET_RELEASE_SIGNING=1 SIGN_IDENTITY="" "$ROOT/scripts/build-app.sh" release
 SIGN_INFO="$(codesign -dvv "$ROOT/build.noindex/Islet.app" 2>&1)"
 grep -q '^Authority=Islet Release Signing$' <<<"$SIGN_INFO" \
   || { echo "릴리스 인증서로 서명되지 않았습니다." >&2; exit 1; }
+
+# 2-1) 실행 확인 — 서명한 앱을 스냅샷 모드로 한 번 띄워 정상 종료하는지 본다(기능을 켜지 않고 화면만 그리고 끝남).
+#      실행하자마자 죽는 빌드는 업데이트 확인도 못 하므로 여기서 막는다.
+SMOKE_DIR="$(mktemp -d)"
+echo "▶ 실행 확인 (스냅샷 모드)"
+SMOKE_STATUS=0
+perl -e 'alarm 180; exec @ARGV' "$ROOT/build.noindex/Islet.app/Contents/MacOS/Islet" --snapshot "$SMOKE_DIR" >"$SMOKE_DIR/log.txt" 2>&1 || SMOKE_STATUS=$?
+if [ "$SMOKE_STATUS" != 0 ] || ! grep -q '^저장: ' "$SMOKE_DIR/log.txt"; then
+  echo "서명한 앱이 스냅샷 모드에서 정상 종료하지 않았습니다 (종료 코드 $SMOKE_STATUS). 로그: $SMOKE_DIR/log.txt" >&2
+  tail -n 20 "$SMOKE_DIR/log.txt" >&2
+  exit 1
+fi
+rm -rf "$SMOKE_DIR"
 
 # 3) zip (Sparkle 이 풀어서 설치한다. ditto 로 만들어야 심볼릭 링크·확장 속성이 보존된다)
 DIST="$ROOT/dist"

@@ -51,8 +51,11 @@ scripts/release.sh 1.2.0 --notes docs/release-notes/1.2.0.md   # 노트를 빼�
 
 스크립트가 하는 일:
 
-1. `Resources/Info.plist` 버전 올리기 (`CFBundleShortVersionString` = 1.1.0, `CFBundleVersion` = 지금 값 + 1)
+0. `swift test` — 하나라도 실패하면 중단
+1. `Resources/Info.plist` 버전 올리기 (`CFBundleShortVersionString` = 1.2.0, `CFBundleVersion` = 지금 값 + 1)
 2. `ISLET_RELEASE_SIGNING=1 scripts/build-app.sh release` 로 빌드하고 **Islet Release Signing** 인증서·하드닝 런타임으로 서명 (Sparkle.framework 포함, 다른 인증서면 중단)
+   → 서명한 앱을 스냅샷 모드(`--snapshot <임시 폴더>`)로 한 번 실행해 정상 종료하는지 확인 (실행하자마자 죽는 빌드는 중단, 1분쯤 걸림).
+     스냅샷은 화면 캡처를 쓰므로 터미널에 화면 기록 권한이 없으면 macOS 가 권한을 물을 수 있습니다. 캡처가 안 돼도 확인은 종료 여부만 봅니다.
 3. `dist/Islet.zip` 만들기 (`ditto -c -k --keepParent`)
 4. `sign_update` 로 zip 에 EdDSA 서명 (키체인의 개인키 사용)
 5. `appcast.xml` 맨 위에 새 항목 추가 (`scripts/appcast.py`, 릴리스 노트는 업데이트 창에 표시) → appcast 자체도 `sign_update` 로 서명·검증
