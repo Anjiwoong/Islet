@@ -356,3 +356,50 @@ final class IslandNotificationTests: XCTestCase {
         XCTAssertEqual(IslandTab.preferred(isPlaying: true, recentAlert: true), .alerts)
     }
 }
+
+final class BannerPlacementTests: XCTestCase {
+    private let screens = [CGRect(x: 0, y: 0, width: 1512, height: 982), CGRect(x: 1512, y: -200, width: 2560, height: 1440)]
+    private let size = CGSize(width: 380, height: 120)
+
+    func testOnScreenOriginIsKept() {
+        let read = CGPoint(x: 1120, y: 38)
+        XCTAssertTrue(BannerPlacement.isOnScreen(origin: read, size: size, screens: screens))
+        XCTAssertEqual(BannerPlacement.originalOrigin(read: read, size: size, saved: CGPoint(x: 5, y: 5), screens: screens), read)
+    }
+
+    func testHiddenOriginUsesSavedPosition() {
+        // 지난번에 숨긴 채 죽어서 y = -30000 에 남아 있으면, 저장해 둔 원래 위치를 쓴다.
+        let read = CGPoint(x: 1120, y: BannerPlacement.hiddenY)
+        XCTAssertFalse(BannerPlacement.isOnScreen(origin: read, size: size, screens: screens))
+        let saved = CGPoint(x: 1100, y: 30)
+        XCTAssertEqual(BannerPlacement.originalOrigin(read: read, size: size, saved: saved, screens: screens), saved)
+    }
+
+    func testHiddenOriginWithoutSavedFallsBackToPrimaryTopRight() {
+        let read = CGPoint(x: 1120, y: BannerPlacement.hiddenY)
+        XCTAssertEqual(BannerPlacement.originalOrigin(read: read, size: size, saved: nil, screens: screens), CGPoint(x: 1512 - 380, y: 0))
+        // 저장된 위치도 화면 밖(예: 그 모니터를 뺐음)이면 기본 위치.
+        let gone = CGPoint(x: 9000, y: 40)
+        XCTAssertEqual(BannerPlacement.originalOrigin(read: read, size: size, saved: gone, screens: screens), CGPoint(x: 1132, y: 0))
+    }
+
+    func testOnlyIsletHiddenPositionIsRecovered() {
+        XCTAssertTrue(BannerPlacement.isHiddenByIslet(CGPoint(x: 1132, y: -30_000)))
+        XCTAssertFalse(BannerPlacement.isHiddenByIslet(CGPoint(x: 1132, y: -12_000)))
+        XCTAssertFalse(BannerPlacement.isHiddenByIslet(CGPoint(x: 1132, y: 24)))
+    }
+
+    func testSecondScreenCountsAsOnScreen() {
+        XCTAssertTrue(BannerPlacement.isOnScreen(origin: CGPoint(x: 3000, y: -150), size: size, screens: screens))
+    }
+
+    func testOriginStoreRoundTrip() {
+        let defaults = UserDefaults(suiteName: "BannerPlacementTests-\(UUID().uuidString)")!
+        let store = HiddenBannerOriginStore(defaults: defaults)
+        XCTAssertNil(store.load())
+        store.save(CGPoint(x: 1132.5, y: 24))
+        XCTAssertEqual(HiddenBannerOriginStore(defaults: defaults).load(), CGPoint(x: 1132.5, y: 24))
+        store.clear()
+        XCTAssertNil(store.load())
+    }
+}

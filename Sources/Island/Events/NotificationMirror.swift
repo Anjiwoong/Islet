@@ -1,5 +1,5 @@
 import AppKit
-import ApplicationServices
+@preconcurrency import ApplicationServices
 import IsletCore
 
 /// 다른 앱 알림(카카오톡·Slack·메시지 등)을 아일랜드로 옮겨 보여 주기.
@@ -11,6 +11,9 @@ import IsletCore
 ///
 /// '시스템 배너 숨기기'를 켜면 배너가 들어 있는 알림 센터 창을 화면 밖으로 옮겼다가, 배너가 모두 사라지거나
 /// 사용자가 알림 센터를 열면 원래 자리로 되돌린다.
+///
+/// 알림 센터에 보내는 접근성 호출(읽기·옮기기)은 모두 전용 직렬 큐에서 한다. 알림 센터가 느려도
+/// 메인 스레드(키 입력 탭·화면 갱신)가 기다리지 않게 하기 위해서다. 판단과 상태는 메인에 둔다.
 @MainActor
 final class NotificationMirror {
     struct Banner: Equatable, Sendable {
@@ -36,12 +39,23 @@ final class NotificationMirror {
     private var workspaceObservers: [NSObjectProtocol] = []
     private var seen: [String: Date] = [:]
     private var pendingScan = false
-    /// 화면 밖으로 옮긴 창 → 원래 위치.
-    private var movedWindows: [(window: AXUIElement, origin: CGPoint)] = []
+    /// 읽기가 큐에서 도는 중이면 끝난 뒤 한 번 더 읽는다.
+    private var scanInFlight = false
+    private var scanAgain = false
+    /// 다시 붙으면 이전 연결의 늦은 결과를 버린다.
+    private var attachGeneration = 0
     private var lastBannerElements: [String: AXUIElement] = [:]
+    /// 접근성 호출 전용 직렬 큐.
+    private let axQueue = DispatchQueue(label: "Islet.NotificationMirror", qos: .userInitiated)
+    /// 화면 밖으로 옮긴 배너 창 (axQueue 에서만 다룬다).
+    private let hider: BannerHider
 
-    static let bannerSubroles: Set<String> = ["AXNotificationCenterBanner", "AXNotificationCenterAlert"]
+    nonisolated static let bannerSubroles: Set<String> = ["AXNotificationCenterBanner", "AXNotificationCenterAlert"]
     static let notificationCenterBundleID = "com.apple.notificationcenterui"
+
+    init(defaults: UserDefaults = .standard) {
+        hider = BannerHider(store: HiddenBannerOriginStore(defaults: defaults))
+    }
 
     func start() {
         guard !isRunning else { return }
@@ -56,7 +70,9 @@ final class NotificationMirror {
 
     func stop() {
         isRunning = false
-        restoreNative()
+        // 종료 중일 수 있으므로 되돌리기가 끝날 때까지 기다린다.
+        let hider = hider
+        axQueue.sync { hider.restore() }
         detach()
         workspaceObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
         workspaceObservers.removeAll()
@@ -98,9 +114,23 @@ final class NotificationMirror {
         observer = created
         appElement = app
         pid = next
+        attachGeneration += 1
+        let generation = attachGeneration
         IsletLog.notifications.info("알림 센터(pid \(next))에 연결")
-        // 붙는 순간 이미 떠 있던 것은 새 알림이 아니다.
-        for banner in readBanners().map(\.banner) { seen[banner.id] = Date() }
+        let hider = hider
+        axQueue.async { [weak self] in
+            // 지난번에 Islet 이 비정상 종료돼 화면 밖에 남은 배너 창이 있으면 먼저 제자리로.
+            hider.recover(app: app)
+            // 붙는 순간 이미 떠 있던 것은 새 알림이 아니다.
+            let ids = Self.readBanners(app).map(\.banner.id)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, self.attachGeneration == generation else { return }
+                    let now = Date()
+                    for id in ids { self.seen[id] = now }
+                }
+            }
+        }
     }
 
     private func detach() {
@@ -110,13 +140,17 @@ final class NotificationMirror {
         observer = nil
         appElement = nil
         pid = nil
+        attachGeneration += 1
         lastBannerElements.removeAll()
     }
 
     private func axEvent(_ name: String) {
-        if name == kAXFocusedWindowChangedNotification as String, centerIsOpen() {
+        if name == kAXFocusedWindowChangedNotification as String, let app = appElement {
             // 사용자가 알림 센터를 열었다: 숨겨 둔 창을 돌려놓는다.
-            restoreNative()
+            let hider = hider
+            axQueue.async {
+                if Self.centerIsOpen(app) { hider.restore() }
+            }
         }
         if name == kAXWindowCreatedNotification as String {
             scan()
@@ -139,13 +173,29 @@ final class NotificationMirror {
     // MARK: 읽기
 
     private func scan() {
-        guard isRunning, appElement != nil else { return }
-        let found = readBanners()
+        guard isRunning, let app = appElement else { return }
+        guard !scanInFlight else { scanAgain = true; return }
+        scanInFlight = true
+        let generation = attachGeneration
+        axQueue.async { [weak self] in
+            let found = Self.readBanners(app)
+            // 알림 센터 패널이 열려 있으면 목록 항목이 보이는 것이지 새로 온 알림이 아니다.
+            let centerOpen = Self.centerIsOpen(app)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.finishScan(found, centerOpen: centerOpen, generation: generation) }
+            }
+        }
+    }
+
+    private func finishScan(_ found: [(banner: Banner, element: AXUIElement, window: AXUIElement?)], centerOpen: Bool, generation: Int) {
+        scanInFlight = false
+        defer {
+            if scanAgain { scanAgain = false; scan() }
+        }
+        guard isRunning, generation == attachGeneration else { return }
         lastBannerElements = Dictionary(found.map { ($0.banner.id, $0.element) }, uniquingKeysWith: { a, _ in a })
         let now = Date()
         seen = seen.filter { now.timeIntervalSince($0.value) < 15 * 60 }
-        // 알림 센터 패널이 열려 있으면 목록 항목이 보이는 것이지 새로 온 알림이 아니다.
-        let centerOpen = centerIsOpen()
         var hide: [AXUIElement] = []
         for (banner, _, window) in found {
             if seen[banner.id] == nil {
@@ -154,32 +204,31 @@ final class NotificationMirror {
             }
             if !centerOpen, shouldHideNative?(banner) == true, let window { hide.append(window) }
         }
+        let hider = hider
         if !hide.isEmpty {
-            hide.forEach(moveAway)
+            axQueue.async { hide.forEach(hider.moveAway) }
         } else if found.isEmpty || centerOpen {
-            restoreNative()
+            axQueue.async { hider.restore() }
         }
     }
 
-    private func centerIsOpen() -> Bool {
-        guard let appElement else { return false }
+    private nonisolated static func centerIsOpen(_ appElement: AXUIElement) -> Bool {
         var value: CFTypeRef?
         return AXUIElementCopyAttributeValue(appElement, kAXFocusedWindowAttribute as CFString, &value) == .success && value != nil
     }
 
-    private func readBanners() -> [(banner: Banner, element: AXUIElement, window: AXUIElement?)] {
-        guard let appElement else { return [] }
+    private nonisolated static func readBanners(_ appElement: AXUIElement) -> [(banner: Banner, element: AXUIElement, window: AXUIElement?)] {
         var result: [(Banner, AXUIElement, AXUIElement?)] = []
-        for window in Self.children(appElement, kAXWindowsAttribute) {
+        for window in children(appElement, kAXWindowsAttribute) {
             var budget = 400
-            Self.findBanners(in: window, depth: 0, budget: &budget) { element in
-                if let banner = Self.banner(from: element) { result.append((banner, element, window)) }
+            findBanners(in: window, depth: 0, budget: &budget) { element in
+                if let banner = banner(from: element) { result.append((banner, element, window)) }
             }
         }
         return result
     }
 
-    private static func findBanners(in element: AXUIElement, depth: Int, budget: inout Int, _ found: (AXUIElement) -> Void) {
+    private nonisolated static func findBanners(in element: AXUIElement, depth: Int, budget: inout Int, _ found: (AXUIElement) -> Void) {
         guard depth <= 8, budget > 0 else { return }
         budget -= 1
         if let subrole = string(element, kAXSubroleAttribute), bannerSubroles.contains(subrole) {
@@ -194,7 +243,7 @@ final class NotificationMirror {
     }
 
     /// 배너 한 장 → 텍스트. 텍스트 식별자: header(앱 이름), title, subtitle, body.
-    static func banner(from element: AXUIElement) -> Banner? {
+    nonisolated static func banner(from element: AXUIElement) -> Banner? {
         var texts: [(id: String, value: String)] = []
         var budget = 60
         func walk(_ node: AXUIElement, _ depth: Int) {
@@ -255,28 +304,10 @@ final class NotificationMirror {
         }
     }
 
-    private func moveAway(_ window: AXUIElement) {
-        guard !movedWindows.contains(where: { CFEqual($0.window, window) }) else { return }
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &value) == .success,
-              let value, CFGetTypeID(value) == AXValueGetTypeID() else { return }
-        var origin = CGPoint.zero
-        AXValueGetValue(value as! AXValue, .cgPoint, &origin)
-        var away = CGPoint(x: origin.x, y: -30_000)
-        guard let target = AXValueCreate(.cgPoint, &away),
-              AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, target) == .success else { return }
-        movedWindows.append((window, origin))
-    }
-
     /// 숨겨 둔 알림 센터 창을 원래 자리로.
     func restoreNative() {
-        for (window, origin) in movedWindows {
-            var point = origin
-            if let value = AXValueCreate(.cgPoint, &point) {
-                AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, value)
-            }
-        }
-        movedWindows.removeAll()
+        let hider = hider
+        axQueue.async { hider.restore() }
     }
 
     // MARK: AX 도우미

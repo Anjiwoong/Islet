@@ -65,6 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let tools = QuickTools.shared
     private lazy var updater = AppUpdater(controls: general.updates)
     private var cancellables: Set<AnyCancellable> = []
+    private var terminationSignal: DispatchSourceSignal?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // 메뉴바 상주 앱이므로 창이 없어도 시스템이 자동 종료(automatic/sudden termination)하지 않게 한다.
@@ -87,6 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { self?.updateStatusIcon() }
         }
         features.filter(\.isImplemented).forEach { $0.start() }
+        handleTerminationSignal()
         NotificationCenter.default.addObserver(forName: IsletSettingsNavigation.openPage, object: nil, queue: .main) { [weak self] note in
             let page = note.userInfo?[IsletSettingsNavigation.pageKey] as? String
             let appPath = note.userInfo?[IsletSettingsNavigation.appPathKey] as? String
@@ -97,6 +99,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         features.forEach { $0.stop() }
+    }
+
+    /// `kill`·업데이트 교체 등으로 SIGTERM 을 받아도 정상 종료 경로(기능 정지 → 숨긴 알림 배너 되돌리기 등)를 거친다.
+    private func handleTerminationSignal() {
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler {
+            MainActor.assumeIsolated { NSApp.terminate(nil) }
+        }
+        source.resume()
+        terminationSignal = source
     }
 
     /// Finder 등에서 이미 실행 중인 Islet 을 다시 열면 설정 창을 보여 준다.
