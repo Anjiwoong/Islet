@@ -116,6 +116,12 @@ final class IslandWindowController {
     /// 마우스가 이 창에 들어오거나 움직이거나 나갔을 때 (관리자가 올림 펼치기를 판단).
     var onMouseActivity: (() -> Void)?
     private var hiddenForFullscreen = false
+    /// Space 를 넘기는 동안 숨김 (`SpaceSwitch`).
+    private var hiddenForSpaceSwitch = false
+    /// 넘긴 뒤 다시 나타날 때 짧게 페이드인.
+    private var fadeInAfterSpaceSwitch = false
+    /// 숨김 애니메이션이 끝날 때 그 사이 상태가 바뀌었는지 확인.
+    private var visibilityGeneration = 0
     private let hostingView: IslandDropView
     /// 파일을 끌어 와 펼친 경우 (끌기를 거두면 다시 접는다).
     private var expandedForDrag = false
@@ -223,6 +229,14 @@ final class IslandWindowController {
         applyVisibility()
     }
 
+    /// Space 전환 시작(숨김)·끝. 끝날 때는 `apply` 를 false 로 주고 전체 화면 확인(`setVisible`)에서 띄운다.
+    func setSwitchingSpaces(_ switching: Bool, apply: Bool = true) {
+        guard switching != hiddenForSpaceSwitch else { return }
+        hiddenForSpaceSwitch = switching
+        if !switching { fadeInAfterSpaceSwitch = true }
+        if apply { applyVisibility() }
+    }
+
     /// 지금 이벤트를 날개로 보여 줄 수 있는 상태인지 (`show(_:)` 와 같은 조건).
     var displayState: SystemBannerPolicy.IslandState {
         .init(isExpanded: isExpanded, hiddenForFullscreen: hiddenForFullscreen)
@@ -230,14 +244,30 @@ final class IslandWindowController {
 
     private func applyVisibility() {
         let show = IslandSpaces.shouldShow(hiddenForFullscreen: hiddenForFullscreen, eventsOnly: eventsOnly, isNotification: model.mode.isNotification)
-        switch IslandSpaces.presentation(shouldShow: show, isVisible: panel.isVisible, isOnActiveSpace: panel.isOnActiveSpace) {
+        let presentation = IslandSpaces.presentation(shouldShow: show, switchingSpaces: hiddenForSpaceSwitch, fadeIn: fadeInAfterSpaceSwitch,
+                                                     isVisible: panel.isVisible, isOnActiveSpace: panel.isOnActiveSpace)
+        if !hiddenForSpaceSwitch { fadeInAfterSpaceSwitch = false }
+        visibilityGeneration += 1
+        let generation = visibilityGeneration
+        switch presentation {
         case .hide:
             panel.orderOut(nil)
+        case .fadeOut:
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = IslandSpaces.fadeOutDuration
+                panel.animator().alphaValue = 0
+            } completionHandler: { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.visibilityGeneration == generation else { return }
+                    self.panel.orderOut(nil)
+                }
+            }
         case .show:
-            panel.alphaValue = 1
+            // 이미 보이는 창은 알파를 건드리지 않는다 (나타나는 페이드인을 끊지 않게).
+            if !panel.isVisible { panel.alphaValue = 1 }
             panel.orderFrontRegardless()
         case .bringToActiveSpace:
-            // 창은 Space 전환 때 이전 Space 와 함께 밀려 나간다. 새 Space 로 데려와 짧게 나타나게 한다.
+            // 창은 Space 전환 때 이전 Space 와 함께 밀려 나가거나 넘기는 동안 숨겨 두었다. 지금 Space 로 데려와 짧게 나타나게 한다.
             panel.orderOut(nil)
             panel.alphaValue = 0
             panel.orderFrontRegardless()
@@ -341,6 +371,10 @@ final class IslandManager {
     /// 날개를 띄울 수 있는 상태(전체 화면 숨김·펼침)가 바뀌었을 수 있을 때 (볼륨·밝기 키 가로채기가 다시 판단).
     var onShowabilityChange: (() -> Void)?
     private var modeObservers: [String: AnyCancellable] = [:]
+    /// Space 전환 시작(스와이프·단축키) 감지. 손쉬운 사용 권한이 없으면 붙지 않고, 창이 이전 Space 와 함께 밀려 나간다.
+    private let spaceTap = SpaceSwitchTap()
+    private var spaceSwitch = SpaceSwitch.Tracker()
+    private var spaceSwitchWork: DispatchWorkItem?
 
     let inbox: NotificationInbox
     let shelf: ShelfStore
@@ -384,11 +418,21 @@ final class IslandManager {
             MainActor.assumeIsolated { self?.rebuild() }
         })
         let ws = NSWorkspace.shared.notificationCenter
-        for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
-            observers.append(ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.fullscreenMayHaveChanged() }
-            })
-        }
+        observers.append(ws.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.spaceSignal(.spaceChanged)
+                self?.attachSpaceTap()
+                self?.fullscreenMayHaveChanged()
+            }
+        })
+        observers.append(ws.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.attachSpaceTap()
+                self?.fullscreenMayHaveChanged()
+            }
+        })
+        spaceTap.onSignal = { [weak self] signal in self?.spaceSignal(signal) }
+        attachSpaceTap()
         activityObserver = SystemActivity.shared.observe { [weak self] active in self?.activityChanged(active) }
         activityChanged(SystemActivity.shared.isActive)
         // 클릭만 전역으로 본다 (바깥을 누르면 고정 펼침 닫기). 마우스 움직임은 창의 추적 영역으로.
@@ -407,6 +451,10 @@ final class IslandManager {
         activityObserver = nil
         fullscreenTimer?.invalidate(); fullscreenTimer = nil
         stopHoverTimer()
+        spaceTap.stop()
+        spaceTap.onSignal = nil
+        spaceSwitchWork?.cancel(); spaceSwitchWork = nil
+        spaceSwitch = SpaceSwitch.Tracker()
         controllers.values.forEach { $0.close() }
         controllers.removeAll()
     }
@@ -423,6 +471,48 @@ final class IslandManager {
         } else {
             fullscreenTimer?.invalidate(); fullscreenTimer = nil
             stopHoverTimer()
+        }
+    }
+
+    /// 손쉬운 사용 권한이 있으면 전환 감지 탭을 붙이고, 시스템 단축키 설정을 다시 읽는다 (Space 변경·앱 전환 때, 따로 폴링하지 않음).
+    private func attachSpaceTap() {
+        guard spaceTap.isRunning || Permission.accessibility.isGranted else { return }
+        spaceTap.setShortcuts(SpaceSwitch.readSystemShortcuts())
+        if !spaceTap.isRunning && !spaceTap.start() {
+            IsletLog.island.info("Space 전환 감지 탭을 만들지 못함")
+        }
+    }
+
+    /// 전환 신호 → 숨김·표시. 숨긴 동안에만 시간 초과 작업 하나를 걸어 둔다.
+    private func spaceSignal(_ signal: SpaceSwitch.Signal) {
+        let wasHidden = spaceSwitch.isHidden
+        spaceSwitch.handle(signal, now: ProcessInfo.processInfo.systemUptime)
+        spaceSwitchChanged(from: wasHidden)
+    }
+
+    private func spaceSwitchChanged(from wasHidden: Bool) {
+        spaceSwitchWork?.cancel(); spaceSwitchWork = nil
+        if let deadline = spaceSwitch.deadline {
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                if self.spaceSwitch.expire(now: ProcessInfo.processInfo.systemUptime) {
+                    self.spaceSwitchChanged(from: true)
+                } else {
+                    self.spaceSwitchChanged(from: self.spaceSwitch.isHidden)
+                }
+            }
+            spaceSwitchWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline - ProcessInfo.processInfo.systemUptime), execute: work)
+        }
+        let hidden = spaceSwitch.isHidden
+        guard hidden != wasHidden else { return }
+        IsletLog.island.debug("Space 전환 \(hidden ? "시작: 숨김" : "끝: 표시", privacy: .public)")
+        if hidden {
+            controllers.values.forEach { $0.setSwitchingSpaces(true) }
+        } else {
+            // 새 Space 의 전체 화면 여부를 확인하고 나서 띄운다.
+            controllers.values.forEach { $0.setSwitchingSpaces(false, apply: false) }
+            updateFullscreen()
         }
     }
 
@@ -605,16 +695,20 @@ final class IslandManager {
 /// 아일랜드 창과 Space(데스크톱·전체 화면 앱) 전환 (순수 로직 — 테스트 대상).
 ///
 /// 모든 Space 에 붙는 창(`.canJoinAllSpaces`)은 세 손가락 스와이프·⌃←/⌃→ 로 넘기는 애니메이션 동안에도 제자리에 떠 있다.
-/// 그래서 창을 지금 Space 하나에만 두고(`.moveToActiveSpace`) 전환 애니메이션 때 이전 Space 와 함께 밀려 나가게 한 뒤,
-/// Space 가 바뀌었다는 알림이 오면 새 Space 의 전체 화면 여부를 확인하고 그 Space 로 데려온다.
-/// 넘기다 취소하면 창은 원래 Space 에 그대로 있으므로 함께 되돌아온다. 이벤트 감시·폴링이 따로 필요 없다.
+/// 그래서 창을 지금 Space 하나에만 두고(`.moveToActiveSpace`), 전환이 시작되면(`SpaceSwitch`: 스와이프·단축키) 바로 숨겼다가
+/// Space 가 바뀌었다는 알림이 오면 새 Space 의 전체 화면 여부를 확인하고 그 Space 로 데려와 나타나게 한다.
+/// 감지 탭이 없으면(권한 없음) 창은 전환 애니메이션 때 이전 Space 와 함께 밀려 나가고, 넘기다 취소하면 함께 되돌아온다.
 enum IslandSpaces {
     /// `.stationary`: Mission Control 에서 창이 움직이지 않게. `.fullScreenAuxiliary`: 전체 화면 Space 에도 올 수 있게.
     static let collectionBehavior: NSWindow.CollectionBehavior = [.moveToActiveSpace, .stationary, .fullScreenAuxiliary, .ignoresCycle]
     static let fadeInDuration: TimeInterval = 0.18
+    /// 전환이 시작될 때 숨기는 시간 (0.1초 이내).
+    static let fadeOutDuration: TimeInterval = 0.08
 
     enum Presentation: Equatable {
         case hide
+        /// Space 전환이 시작돼 짧게 사라지게.
+        case fadeOut
         /// 지금 Space 에 그대로 띄운다 (이미 보이면 앞으로만).
         case show
         /// 다른 Space 에 남아 있는 창을 지금 Space 로 데려와 나타나게.
@@ -626,9 +720,14 @@ enum IslandSpaces {
         !hiddenForFullscreen && (!eventsOnly || isNotification)
     }
 
-    static func presentation(shouldShow: Bool, isVisible: Bool, isOnActiveSpace: Bool) -> Presentation {
+    /// - Parameters:
+    ///   - switchingSpaces: Space 를 넘기는 중 (보이면 짧게 사라지게).
+    ///   - fadeIn: 넘기기가 끝나 다시 나타나는 참 (짧게 페이드인).
+    static func presentation(shouldShow: Bool, switchingSpaces: Bool = false, fadeIn: Bool = false,
+                             isVisible: Bool, isOnActiveSpace: Bool) -> Presentation {
+        if switchingSpaces { return isVisible ? .fadeOut : .hide }
         guard shouldShow else { return .hide }
-        return isVisible && !isOnActiveSpace ? .bringToActiveSpace : .show
+        return (isVisible && !isOnActiveSpace) || fadeIn ? .bringToActiveSpace : .show
     }
 }
 

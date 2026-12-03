@@ -508,6 +508,164 @@ final class IslandSpacesTests: XCTestCase {
         XCTAssertEqual(IslandSpaces.presentation(shouldShow: false, isVisible: true, isOnActiveSpace: false), .hide)
         XCTAssertEqual(IslandSpaces.presentation(shouldShow: false, isVisible: true, isOnActiveSpace: true), .hide)
     }
+
+    func testPresentationWhileSwitchingSpaces() {
+        // 넘기기 시작: 보이던 창은 짧게 사라지고, 이미 숨은 창은 그대로 숨김.
+        XCTAssertEqual(IslandSpaces.presentation(shouldShow: true, switchingSpaces: true, isVisible: true, isOnActiveSpace: true), .fadeOut)
+        XCTAssertEqual(IslandSpaces.presentation(shouldShow: true, switchingSpaces: true, isVisible: false, isOnActiveSpace: false), .hide)
+        // 넘기기 끝: 새 Space 에 페이드인, 새 Space 가 전체 화면이면 숨김.
+        XCTAssertEqual(IslandSpaces.presentation(shouldShow: true, fadeIn: true, isVisible: false, isOnActiveSpace: false), .bringToActiveSpace)
+        XCTAssertEqual(IslandSpaces.presentation(shouldShow: false, fadeIn: true, isVisible: false, isOnActiveSpace: false), .hide)
+        XCTAssertLessThanOrEqual(IslandSpaces.fadeOutDuration, 0.1)
+    }
+}
+
+final class SpaceSwitchTests: XCTestCase {
+    typealias Tracker = SpaceSwitch.Tracker
+
+    private func swipe(_ phase: SpaceSwitch.GesturePhase, horizontal: Bool = true) -> SpaceSwitch.Signal {
+        .gesture(phase, horizontal: horizontal)
+    }
+
+    func testGestureEventClassification() {
+        XCTAssertEqual(SpaceSwitch.gestureSignal(eventType: 30, hidType: 23, motion: 1, phase: 1), swipe(.began))
+        XCTAssertEqual(SpaceSwitch.gestureSignal(eventType: 30, hidType: 23, motion: 1, phase: 2), swipe(.changed))
+        XCTAssertEqual(SpaceSwitch.gestureSignal(eventType: 29, hidType: 23, motion: 1, phase: 4), swipe(.ended))
+        XCTAssertEqual(SpaceSwitch.gestureSignal(eventType: 30, hidType: 23, motion: 1, phase: 8), swipe(.cancelled))
+        // 위아래(Mission Control·앱 Exposé) 스와이프.
+        XCTAssertEqual(SpaceSwitch.gestureSignal(eventType: 30, hidType: 23, motion: 2, phase: 1), swipe(.began, horizontal: false))
+        // Space 스와이프가 아닌 제스처(확대·회전·스크롤 등)와 알 수 없는 단계.
+        XCTAssertNil(SpaceSwitch.gestureSignal(eventType: 29, hidType: 0, motion: 0, phase: 0))
+        XCTAssertNil(SpaceSwitch.gestureSignal(eventType: 29, hidType: 8, motion: 1, phase: 1))
+        XCTAssertNil(SpaceSwitch.gestureSignal(eventType: 30, hidType: 23, motion: 1, phase: 0))
+        XCTAssertNil(SpaceSwitch.gestureSignal(eventType: 10, hidType: 23, motion: 1, phase: 1))
+    }
+
+    func testSwipeHidesAtStartAndShowsWhenSpaceChanges() {
+        var t = Tracker()
+        t.handle(swipe(.began), now: 0)
+        XCTAssertTrue(t.isHidden)
+        t.handle(swipe(.changed), now: 0.2)
+        XCTAssertEqual(t.deadline, 0.2 + Tracker.swipeTimeout)
+        t.handle(swipe(.ended), now: 0.4)
+        XCTAssertTrue(t.isHidden)
+        XCTAssertEqual(t.mode, .settling)
+        t.handle(.spaceChanged, now: 0.7)
+        XCTAssertFalse(t.isHidden)
+        XCTAssertNil(t.deadline)
+    }
+
+    func testCancelledSwipeShowsAtGestureEnd() {
+        var t = Tracker()
+        t.handle(swipe(.began), now: 0)
+        t.handle(swipe(.cancelled), now: 0.3)
+        XCTAssertFalse(t.isHidden)
+    }
+
+    func testSwipeWithoutSpaceChangeShowsAfterSettle() {
+        // 끝 Space 에서 튕기는 등 Space 가 바뀌지 않음.
+        var t = Tracker()
+        t.handle(swipe(.began), now: 0)
+        t.handle(swipe(.ended), now: 0.5)
+        XCTAssertFalse(t.expire(now: 0.5 + Tracker.settleTimeout - 0.1))
+        XCTAssertTrue(t.isHidden)
+        XCTAssertTrue(t.expire(now: 0.5 + Tracker.settleTimeout))
+        XCTAssertFalse(t.isHidden)
+    }
+
+    func testSpaceChangeDuringSwipeShowsOnLift() {
+        var t = Tracker()
+        t.handle(swipe(.began), now: 0)
+        t.handle(.spaceChanged, now: 0.3)
+        XCTAssertTrue(t.isHidden, "손가락이 아직 트랙패드 위면 계속 숨김")
+        t.handle(swipe(.ended), now: 0.4)
+        XCTAssertFalse(t.isHidden)
+    }
+
+    func testLostEndSignalTimesOut() {
+        var t = Tracker()
+        t.handle(swipe(.began), now: 0)
+        t.handle(swipe(.changed), now: 1)
+        XCTAssertFalse(t.expire(now: 2))
+        XCTAssertTrue(t.expire(now: 1 + Tracker.swipeTimeout))
+        XCTAssertFalse(t.isHidden)
+        XCTAssertFalse(t.expire(now: 10), "이미 보이면 다시 바꾸지 않음")
+    }
+
+    func testVerticalSwipeAndStrayPhasesAreIgnored() {
+        var t = Tracker()
+        t.handle(swipe(.began, horizontal: false), now: 0)
+        XCTAssertFalse(t.isHidden)
+        t.handle(swipe(.ended), now: 0.1)
+        t.handle(swipe(.cancelled), now: 0.2)
+        t.handle(.spaceChanged, now: 0.3)
+        XCTAssertFalse(t.isHidden)
+        XCTAssertNil(t.deadline)
+    }
+
+    func testMissedBeganStillHides() {
+        var t = Tracker()
+        t.handle(swipe(.changed), now: 0)
+        XCTAssertTrue(t.isHidden)
+    }
+
+    func testShortcutHidesUntilSpaceChangeOrTimeout() {
+        var t = Tracker()
+        t.handle(.shortcut, now: 0)
+        XCTAssertTrue(t.isHidden)
+        t.handle(.spaceChanged, now: 0.5)
+        XCTAssertFalse(t.isHidden)
+
+        // 끝 Space 에서 누름: Space 가 안 바뀌면 시간이 지나 다시 보인다. 반복 입력은 기한을 늘린다.
+        t.handle(.shortcut, now: 1)
+        t.handle(.shortcut, now: 1.5)
+        XCTAssertFalse(t.expire(now: 1 + Tracker.shortcutTimeout))
+        XCTAssertTrue(t.expire(now: 1.5 + Tracker.shortcutTimeout))
+    }
+
+    func testShortcutDuringSwipeKeepsSwipeState() {
+        var t = Tracker()
+        t.handle(swipe(.began), now: 0)
+        t.handle(.shortcut, now: 0.1)
+        XCTAssertEqual(t.mode, .swiping)
+        t.handle(swipe(.cancelled), now: 0.2)
+        XCTAssertFalse(t.isHidden)
+    }
+
+    func testShortcutsFromSystemSettings() {
+        let ctrl: UInt64 = 0x40000, fn: UInt64 = 0x800000
+        func entry(_ enabled: Bool, _ key: Int, _ mods: UInt64) -> [String: Any] {
+            ["enabled": NSNumber(value: enabled), "value": ["parameters": [NSNumber(value: 65535), NSNumber(value: key), NSNumber(value: mods)], "type": "standard"]]
+        }
+        // 설정이 없으면 macOS 기본값.
+        let defaults = SpaceSwitch.shortcuts(fromSymbolicHotKeys: nil)
+        XCTAssertTrue(defaults.contains(.init(keyCode: 123, modifiers: ctrl)))
+        XCTAssertTrue(defaults.contains(.init(keyCode: 124, modifiers: ctrl | fn)), "fn 표시는 무시")
+        XCTAssertTrue(defaults.contains(.init(keyCode: 126, modifiers: ctrl)))
+        XCTAssertTrue(defaults.contains(SpaceSwitch.missionControlKey))
+        XCTAssertFalse(defaults.contains(.init(keyCode: 18, modifiers: ctrl)), "⌃1 은 기본 꺼짐")
+        XCTAssertFalse(defaults.contains(.init(keyCode: 124, modifiers: 0)), "수식 키 없는 → 는 아님")
+
+        // 끈 단축키는 빼고, 켠 ⌃1·바꾼 단축키는 넣는다.
+        let custom = SpaceSwitch.shortcuts(fromSymbolicHotKeys: [
+            "79": entry(false, 123, ctrl | fn),
+            "81": entry(true, 124, 0x100000 | ctrl),
+            "118": entry(true, 18, ctrl),
+            "32": entry(true, 65535, 0),
+        ])
+        XCTAssertFalse(custom.contains(.init(keyCode: 123, modifiers: ctrl)))
+        XCTAssertFalse(custom.contains(.init(keyCode: 124, modifiers: ctrl)))
+        XCTAssertTrue(custom.contains(.init(keyCode: 124, modifiers: 0x100000 | ctrl)))
+        XCTAssertTrue(custom.contains(.init(keyCode: 18, modifiers: ctrl | 0x10000 /* 무관한 비트 */)))
+        XCTAssertFalse(custom.contains(.init(keyCode: 126, modifiers: ctrl)), "키 없는 항목은 무시")
+
+        // 켜기만 하고 키 값이 없는 항목은 기본 키.
+        let enabledOnly = SpaceSwitch.shortcuts(fromSymbolicHotKeys: ["79": ["enabled": NSNumber(value: true)], "82": ["enabled": NSNumber(value: 1)]])
+        XCTAssertTrue(enabledOnly.contains(.init(keyCode: 123, modifiers: ctrl)))
+        XCTAssertTrue(enabledOnly.contains(.init(keyCode: 124, modifiers: ctrl | 0x20000)))
+        XCTAssertTrue(enabledOnly.contains(.init(keyCode: 124, modifiers: ctrl)), "항목이 없는 ⌃→ 는 기본으로 켜짐")
+        XCTAssertFalse(enabledOnly.contains(.init(keyCode: 123, modifiers: ctrl | 0x20000)), "항목이 없는 ⇧⌃← 는 기본 꺼짐")
+    }
 }
 
 final class IslandFullscreenTests: XCTestCase {
