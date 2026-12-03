@@ -2,7 +2,7 @@
 import PackageDescription
 
 // 기능별 모듈: 각 기능은 독립 라이브러리 타깃이며 IsletCore 에만 의존한다.
-let featureModules = ["Launcher", "InputSource", "Window", "AppSwitcher", "Uninstaller", "KeepAwake", "Island", "KeyboardClean", "Clipboard", "AppVolume", "Snippets", "ColorPicker"]
+let featureModules = ["Launcher", "InputSource", "Window", "AppSwitcher", "Uninstaller", "KeepAwake", "Island", "KeyboardClean", "Clipboard", "AppVolume", "Snippets", "ColorPicker", "Microphone"]
 
 let package = Package(
     name: "Islet",
@@ -25,7 +25,7 @@ let package = Package(
         ),
         .testTarget(
             name: "IsletTests",
-            dependencies: ["IsletCore", "Launcher", "InputSource", "KeepAwake", "Window", "AppSwitcher", "Uninstaller", "KeyboardClean", "Island", "Clipboard", "AppVolume", "Snippets", "ColorPicker"]
+            dependencies: ["IsletCore", "Launcher", "InputSource", "KeepAwake", "Window", "AppSwitcher", "Uninstaller", "KeyboardClean", "Island", "Clipboard", "AppVolume", "Snippets", "ColorPicker", "Microphone"]
         ),
     ]
 )

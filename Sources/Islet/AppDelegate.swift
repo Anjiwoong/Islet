@@ -15,6 +15,7 @@ import Clipboard
 import AppVolume
 import Snippets
 import ColorPicker
+import Microphone
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -31,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let appVolume = AppVolumeFeature()
     let snippets = SnippetsFeature()
     let colorPicker = ColorPickerFeature()
+    let microphone = MicrophoneFeature()
     lazy var apps = AppsFeature(launcher: launcher.store, inputSource: inputSource.store)
     lazy var notchLayout = LayoutFeature(kind: .notch) { [unowned self] in self.island.layoutPreview() }
     lazy var menuBarLayout = LayoutFeature(kind: .menuBar) { [unowned self] in AnyView(self.makePanel()) }
@@ -50,6 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         snippets,
         colorPicker,
         appVolume,
+        microphone,
         island,
         screenshots,
         downloads,
@@ -127,9 +130,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                      requiredPermissions: features.flatMap(\.requiredPermissions))
     }
 
-    /// 상태를 알리는 기능(키보드 청소 > 잠자기 방지)이 켜져 있으면 그 아이콘, 아니면 기본 아이콘.
+    /// 상태를 알리는 기능(키보드 청소 > 마이크 꺼짐 > 잠자기 방지)이 켜져 있으면 그 아이콘, 아니면 기본 아이콘.
     private func updateStatusIcon() {
-        let state: StatusIconState = keyboardClean.isActive ? .keyboardClean : keepAwake.controller.isActive ? .keepAwake : .normal
+        let state: StatusIconState = keyboardClean.isActive ? .keyboardClean
+            : microphone.showsMutedStatus ? .micMuted
+            : keepAwake.controller.isActive ? .keepAwake : .normal
         menuBar?.setIcon(state)
     }
 
@@ -213,7 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let router = SettingsRouter()
         tools.clipboardCount = 24
         tools.shelfCount = 3
-        for page in ["general", "apps", "window", "keepAwake", "clipboard", "island", "notchLayout", "menuBarLayout", "menuBarOrganizer", "screenshots", "downloads", "snippets", "colorPicker", "appVolume"] {
+        for page in ["general", "apps", "window", "keepAwake", "clipboard", "island", "notchLayout", "menuBarLayout", "menuBarOrganizer", "screenshots", "downloads", "snippets", "colorPicker", "appVolume", "microphone"] {
             router.selection = page
             if page == "apps" { apps.model.select(path: "/System/Applications/Calculator.app") }
             Snapshot.render(SettingsRootView(features: features, router: router), size: CGSize(width: 880, height: 600),
@@ -298,7 +303,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Snapshot.render(AppSwitcherFeature.snapshotView(), size: CGSize(width: 6 * 120 + 5 * 10 + 32, height: 152),
                         name: "app-switcher", to: dir, titled: false)
         #endif
-        for state in [StatusIconState.normal, .keepAwake, .keyboardClean] {
+        for state in [StatusIconState.normal, .keepAwake, .keyboardClean, .micMuted] {
             let icon = Image(nsImage: StatusIcon.image(state)).resizable().frame(width: 72, height: 48)
             Snapshot.render(icon.padding(8), size: CGSize(width: 88, height: 64), name: "statusicon-\(state)", to: dir, titled: false)
         }

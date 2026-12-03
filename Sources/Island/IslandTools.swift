@@ -198,6 +198,9 @@ struct IslandToolsTab: View {
         case .settings: smallTile("설정", symbol: "gearshape.fill", tint: .gray) { tools.openSettings() }
         case .appVolume: smallTile("앱별 볼륨", symbol: tile.symbol, tint: tile.tint) { tools.onShowAppVolume() }
         case .colorPicker: smallTile("색상 추출", detail: "⌃⌥⌘C", symbol: tile.symbol, tint: tile.tint) { tools.onPickColor() }
+        case .microphone:
+            smallTile(tools.micMuted ? "마이크 꺼짐" : "마이크", detail: tools.micDetail,
+                      symbol: tools.micMuted ? "mic.slash.fill" : "mic.fill", tint: tools.micMuted ? .red : .gray) { tools.toggleMicMute() }
         case .systemStatus: smallTile("시스템 상태", detail: "CPU·메모리·네트워크", symbol: tile.symbol, tint: tile.tint) { tools.onShowSystemStatus() }
         }
     }

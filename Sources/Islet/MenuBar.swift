@@ -5,21 +5,23 @@ import Island
 
 // MARK: - 메뉴바 아이콘 (템플릿 이미지)
 
-/// 메뉴바 아이콘 상태: 평소 / 잠자기 방지 켜짐 / 키보드 청소 중.
+/// 메뉴바 아이콘 상태: 평소 / 잠자기 방지 켜짐 / 키보드 청소 중 / 마이크 꺼짐.
 enum StatusIconState: Equatable {
-    case normal, keepAwake, keyboardClean
+    case normal, keepAwake, keyboardClean, micMuted
 
     var accessibilityLabel: String {
         switch self {
         case .normal: "Islet"
         case .keepAwake: "Islet — 잠자기 방지 켜짐"
         case .keyboardClean: "Islet — 키보드 청소 중"
+        case .micMuted: "Islet — 마이크 꺼짐"
         }
     }
 }
 
 enum StatusIcon {
-    /// 캡슐(아일랜드) + 오른쪽 점(작은 섬). 잠자기 방지는 채운 캡슐에서 컵 모양을 뺀 것, 청소 중은 점선 캡슐.
+    /// 캡슐(아일랜드) + 오른쪽 점(작은 섬). 잠자기 방지는 채운 캡슐에서 컵 모양을 뺀 것, 청소 중은 점선 캡슐,
+    /// 마이크 꺼짐은 채운 캡슐에서 사선 그은 마이크 모양을 뺀 것.
     static func image(_ state: StatusIconState) -> NSImage {
         let size = NSSize(width: 24, height: 16)
         let image = NSImage(size: size, flipped: false) { _ in
@@ -32,10 +34,11 @@ enum StatusIcon {
                 if state == .keyboardClean { path.setLineDash([2.6, 1.8], count: 2, phase: 0) }
                 path.stroke()
                 NSBezierPath(ovalIn: NSRect(x: 15.6, y: 6.2, width: 3.6, height: 3.6)).fill()
-            case .keepAwake:
+            case .keepAwake, .micMuted:
                 let filled = NSBezierPath(roundedRect: capsule.insetBy(dx: -0.5, dy: -0.75), xRadius: 5, yRadius: 5)
                 filled.fill()
-                if let cup = NSImage(systemSymbolName: "cup.and.saucer.fill", accessibilityDescription: nil)?
+                let symbol = state == .micMuted ? "mic.slash.fill" : "cup.and.saucer.fill"
+                if let cup = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
                     .withSymbolConfiguration(.init(pointSize: 8, weight: .bold)) {
                     let cupSize = cup.size
                     let rect = NSRect(x: 12 - cupSize.width / 2, y: 8 - cupSize.height / 2, width: cupSize.width, height: cupSize.height)
@@ -197,6 +200,9 @@ struct MenuBarPanel: View {
             mediumTile(tile, subtitle: "Islet 설정") { tools.openSettings() }
         case .colorPicker:
             mediumTile(tile, subtitle: "눌러서 색 고르기") { tools.onPickColor() }
+        case .microphone:
+            mediumTile(tile, subtitle: tools.micDetail, active: tools.micMuted,
+                       symbol: tools.micMuted ? "mic.slash.fill" : "mic.fill") { tools.toggleMicMute() }
         case .appVolume:
             mediumTile(tile, subtitle: showAppVolume ? "눌러서 닫기" : "눌러서 보기", active: showAppVolume) {
                 withAnimation(.easeInOut(duration: 0.18)) { showAppVolume.toggle() }
@@ -208,11 +214,12 @@ struct MenuBarPanel: View {
         }
     }
 
-    private func mediumTile(_ tile: QuickTile, subtitle: String, active: Bool = false, action: @escaping () -> Void) -> some View {
+    private func mediumTile(_ tile: QuickTile, subtitle: String, active: Bool = false, symbol: String? = nil,
+                            action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Tile(highlighted: active) {
                 HStack(spacing: 10) {
-                    CircleIcon(symbol: tile.symbol, tint: tile.tint)
+                    CircleIcon(symbol: symbol ?? tile.symbol, tint: tile.tint)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(tile.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                         Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)

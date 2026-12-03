@@ -139,7 +139,8 @@ enum OnboardingContent {
         Feature(symbol: "sparkles", tint: .blue, title: "원하면 더 켜 보세요",
                 summary: "처음에는 꺼 둔 기능입니다. 설정에서 하나씩 켤 수 있습니다.",
                 points: [("arrow.down.circle", "받은 파일 — 다운로드가 끝나면 노치에서 바로 끌어 쓰기 (다운로드 폴더 접근을 한 번 묻습니다)"),
-                         ("speaker.wave.2", "볼륨·밝기 표시를 시스템 표시 대신 아일랜드 하나로 (손쉬운 사용 필요)")]),
+                         ("speaker.wave.2", "볼륨·밝기 표시를 시스템 표시 대신 아일랜드 하나로 (손쉬운 사용 필요)"),
+                         ("mic.slash", "⌃⌥⌘M 으로 마이크 끄고 켜기는 바로 쓸 수 있고, 앱이 마이크·카메라를 쓰기 시작할 때 알림은 켤 때만")]),
     ]
 
     struct PermissionInfo {

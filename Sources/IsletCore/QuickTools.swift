@@ -39,6 +39,10 @@ public final class QuickTools: ObservableObject {
     @Published public var clipboardShortcut = "⌃⌘V"
     /// 파일 보관함에 담긴 개수.
     @Published public var shelfCount = 0
+    /// 기본 입력 장치(마이크)가 꺼져 있는지.
+    @Published public var micMuted = false
+    /// 마이크 끄고 켜기 단축키 표시 ("⌃⌥⌘M", 없으면 빈 문자열).
+    @Published public var micShortcut = ""
 
     /// 패널·도구 탭에 보일 잠자기 방지 시간 선택지 (짧은 것부터).
     public var keepAwakeDurations: [Duration] = [
@@ -63,6 +67,8 @@ public final class QuickTools: ObservableObject {
     public var onShowAppVolume: () -> Void = {}
     /// 색상 추출 시작 (돋보기 커서).
     public var onPickColor: () -> Void = {}
+    /// 마이크(기본 입력 장치) 끄고 켜기.
+    public var onToggleMicMute: () -> Void = {}
     /// 기능 화면을 열 때 패널을 닫는 등 앱이 끼워 넣을 일.
     public var onWillNavigate: () -> Void = {}
 
@@ -84,6 +90,13 @@ public final class QuickTools: ObservableObject {
 
     public func toggleKeyboardClean() { onToggleKeyboardClean() }
     public func toggleInputSource() { onToggleInputSource() }
+    public func toggleMicMute() { onToggleMicMute() }
+
+    /// 마이크 타일 부제목: "꺼짐 · ⌃⌥⌘M" / "켜짐".
+    public var micDetail: String {
+        let state = micMuted ? "꺼짐" : "켜짐"
+        return micShortcut.isEmpty ? state : "\(state) · \(micShortcut)"
+    }
 
     /// 클립보드 타일 부제목: "24개 · ⌃⌘V".
     public func clipboardDetail(emptyText: String) -> String {

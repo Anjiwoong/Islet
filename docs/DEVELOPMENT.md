@@ -52,6 +52,7 @@ Sources/
   Clipboard/      클립보드 기록과 기록 팝업
   Snippets/       텍스트 스니펫
   ColorPicker/    색상 추출
+  Microphone/     마이크 끄고 켜기, 마이크·카메라 사용 알림
   AppVolume/      앱별 볼륨 (Core Audio 프로세스 탭)
   Uninstaller/    앱 삭제
   KeepAwake/      잠자기 방지

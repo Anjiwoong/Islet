@@ -3,7 +3,7 @@ import Foundation
 /// 아일랜드에 잠깐 띄울 이벤트 (잠자기 방지 켜짐, 입력기 전환, 곡 변경, 충전 연결 등).
 public struct IsletEvent: Equatable, Sendable {
     public enum Kind: String, CaseIterable, Codable, Sendable {
-        case keepAwake, inputSource, keyboardClean, music, power, bluetooth, volume, brightness, appNotification, screenshot, color, download, general
+        case keepAwake, inputSource, keyboardClean, music, power, bluetooth, volume, brightness, appNotification, screenshot, color, download, microphone, general
 
         public var title: String {
             switch self {
@@ -19,6 +19,7 @@ public struct IsletEvent: Equatable, Sendable {
             case .screenshot: "스크린샷"
             case .color: "색상 추출"
             case .download: "받은 파일"
+            case .microphone: "마이크·카메라"
             case .general: "기타"
             }
         }

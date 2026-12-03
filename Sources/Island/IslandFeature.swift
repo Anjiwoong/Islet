@@ -415,7 +415,7 @@ struct IslandSettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("잠깐 표시할 이벤트") {
-                    ForEach(IsletEvent.Kind.allCases.filter { ![.general, .appNotification, .screenshot, .color, .download].contains($0) }, id: \.self) { kind in
+                    ForEach(IsletEvent.Kind.allCases.filter { ![.general, .appNotification, .screenshot, .color, .download, .microphone].contains($0) }, id: \.self) { kind in
                         Toggle(kind.title, isOn: Binding(get: { settings.shows(kind) }, set: { settings.setShows($0, kind) }))
                     }
                     Button("테스트 이벤트 보내기") {

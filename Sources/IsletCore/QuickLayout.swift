@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 메뉴바 패널·아일랜드 도구 탭에 놓을 수 있는 타일.
 public enum QuickTile: String, Codable, CaseIterable, Sendable {
-    case keepAwake, clipboard, shelf, keyboardClean, inputSource, uninstaller, appSettings, settings, systemStatus, appVolume, colorPicker
+    case keepAwake, clipboard, shelf, keyboardClean, inputSource, uninstaller, appSettings, settings, systemStatus, appVolume, colorPicker, microphone
 
     public var title: String {
         switch self {
@@ -17,6 +17,7 @@ public enum QuickTile: String, Codable, CaseIterable, Sendable {
         case .systemStatus: "시스템 상태"
         case .appVolume: "앱별 볼륨"
         case .colorPicker: "색상 추출"
+        case .microphone: "마이크"
         }
     }
 
@@ -33,6 +34,7 @@ public enum QuickTile: String, Codable, CaseIterable, Sendable {
         case .systemStatus: "CPU·메모리·네트워크·디스크·배터리 (열었을 때만 측정)"
         case .appVolume: "재생 중인 앱마다 볼륨·음소거"
         case .colorPicker: "화면에서 색을 골라 코드 복사 (단축키와 같음)"
+        case .microphone: "입력 장치 음소거 끄고 켜기 (단축키와 같음)"
         }
     }
 
@@ -49,6 +51,7 @@ public enum QuickTile: String, Codable, CaseIterable, Sendable {
         case .systemStatus: "gauge.with.dots.needle.67percent"
         case .appVolume: "speaker.wave.2.circle.fill"
         case .colorPicker: "eyedropper"
+        case .microphone: "mic.fill"
         }
     }
 
@@ -65,15 +68,16 @@ public enum QuickTile: String, Codable, CaseIterable, Sendable {
         case .systemStatus: .green
         case .appVolume: .pink
         case .colorPicker: .mint
+        case .microphone: .red
         }
     }
 
     /// 아일랜드 도구 탭에 놓을 수 있는 타일 (보관함은 아일랜드에 따로 탭이 있다).
     public static let notchCandidates: [QuickTile] = [.keepAwake, .clipboard, .keyboardClean, .inputSource, .uninstaller, .appSettings, .settings,
-                                                      .systemStatus, .colorPicker]
+                                                      .systemStatus, .colorPicker, .microphone]
     /// 메뉴바 패널에 놓을 수 있는 타일 (설정·업데이트 확인·종료는 패널 아래 줄에 항상 있다).
     public static let panelCandidates: [QuickTile] = [.keepAwake, .clipboard, .shelf, .keyboardClean, .inputSource, .uninstaller, .appSettings,
-                                                      .systemStatus, .appVolume, .colorPicker]
+                                                      .systemStatus, .appVolume, .colorPicker, .microphone]
 }
 
 /// 펼친 아일랜드의 화면. 펼친 패널 둘레에 동그란 버튼으로 놓이며, 눌러서 패널 안 화면을 바꾼다.
@@ -208,12 +212,13 @@ public final class QuickLayoutStore: ObservableObject {
                                     .init(id: .keyboardClean, enabled: true), .init(id: .inputSource, enabled: false),
                                     .init(id: .uninstaller, enabled: false), .init(id: .appSettings, enabled: false),
                                     .init(id: .settings, enabled: false), .init(id: .systemStatus, enabled: false),
-                                    .init(id: .colorPicker, enabled: false)]),
+                                    .init(id: .colorPicker, enabled: false), .init(id: .microphone, enabled: false)]),
             panelTiles: LayoutList([.init(id: .keepAwake, enabled: true), .init(id: .clipboard, enabled: true),
                                     .init(id: .shelf, enabled: true), .init(id: .keyboardClean, enabled: true),
                                     .init(id: .inputSource, enabled: false), .init(id: .uninstaller, enabled: false),
                                     .init(id: .appSettings, enabled: false), .init(id: .systemStatus, enabled: false),
-                                    .init(id: .appVolume, enabled: false), .init(id: .colorPicker, enabled: false)]),
+                                    .init(id: .appVolume, enabled: false), .init(id: .colorPicker, enabled: false),
+                                    .init(id: .microphone, enabled: false)]),
             islandTabs: LayoutList([.init(id: .music, enabled: true), .init(id: .tools, enabled: true), .init(id: .shelf, enabled: true),
                                     .init(id: .screenshots, enabled: true), .init(id: .downloads, enabled: true), .init(id: .alerts, enabled: true),
                                     .init(id: .system, enabled: false)]))
