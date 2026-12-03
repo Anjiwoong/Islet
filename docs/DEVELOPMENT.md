@@ -49,7 +49,7 @@ Sources/
   InputSource/    앱별 입력기 자동 전환
   Window/         윈도우 정렬
   AppSwitcher/    ⌘Tab 창 스위처
-  Clipboard/      클립보드 기록과 ⌘⇧V 팝업
+  Clipboard/      클립보드 기록과 기록 팝업
   Snippets/       텍스트 스니펫
   ColorPicker/    색상 추출
   AppVolume/      앱별 볼륨 (Core Audio 프로세스 탭)

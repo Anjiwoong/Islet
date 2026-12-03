@@ -68,7 +68,7 @@ final class SwitcherController {
             return
         }
         guard let combo = store.settings.combo else { return }
-        switch HotKeyCenter.shared.register(combo, handler: { [weak self] in self?.trigger() }) {
+        switch HotKeyCenter.shared.register(combo, owner: "앱 스위처", handler: { [weak self] in self?.trigger() }) {
         case .success(let token): mainToken = token
         case .failure(.alreadyTaken): store.registrationError = "다른 앱·기능이 이미 사용 중인 단축키입니다."
         case .failure(.failed(let status)): store.registrationError = "단축키 등록 실패 (\(status))"

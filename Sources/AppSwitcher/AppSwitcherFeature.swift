@@ -54,7 +54,7 @@ struct AppSwitcherSettingsView: View {
                 }
                 if store.settings.trigger == .custom {
                     LabeledContent("직접 지정한 단축키") {
-                        ShortcutRecorder(combo: store.settings.combo) { store.settings.combo = $0 }
+                        ShortcutRecorder(combo: store.settings.combo, owner: "앱 스위처") { store.settings.combo = $0 }
                     }
                 } else {
                     LabeledContent("⌘Tab 가로채기") {

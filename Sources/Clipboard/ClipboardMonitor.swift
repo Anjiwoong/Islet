@@ -16,6 +16,8 @@ public final class ClipboardSettings: ObservableObject {
         /// 비밀번호·키처럼 보이는 글은 기록하지 않기.
         public var skipSecrets = true
         public var recordImages = true
+        /// 서식 있는 글(굵게·표·링크 등)을 서식째 기록. 끄면 일반 글만.
+        public var recordRichText = true
         public var hotKey: KeyCombo? = ClipboardSettings.defaultHotKey
         /// 기록하지 않을 앱 (번들 ID).
         public var excludedApps: [String] = ClipboardPrivacy.defaultExcludedApps
@@ -33,6 +35,7 @@ public final class ClipboardSettings: ObservableObject {
             retentionDays = try c.decodeIfPresent(Int.self, forKey: .retentionDays) ?? (legacy ? 0 : d.retentionDays)
             skipSecrets = try c.decodeIfPresent(Bool.self, forKey: .skipSecrets) ?? d.skipSecrets
             recordImages = try c.decodeIfPresent(Bool.self, forKey: .recordImages) ?? d.recordImages
+            recordRichText = try c.decodeIfPresent(Bool.self, forKey: .recordRichText) ?? d.recordRichText
             hotKey = c.contains(.hotKey) ? try c.decodeIfPresent(KeyCombo.self, forKey: .hotKey) : d.hotKey
             excludedApps = try c.decodeIfPresent([String].self, forKey: .excludedApps) ?? d.excludedApps
         }
@@ -41,8 +44,11 @@ public final class ClipboardSettings: ObservableObject {
         public var maxAge: TimeInterval? { retentionDays > 0 ? TimeInterval(retentionDays) * 86_400 : nil }
     }
 
-    /// 기본 단축키 ⌘⇧V.
-    public nonisolated static let defaultHotKey = KeyCombo(keyCode: UInt32(kVK_ANSI_V), carbonModifiers: UInt32(cmdKey | shiftKey))
+    /// 기본 단축키 ⌃⌘V. 예전 기본값 ⇧⌘V 는 여러 앱의 '서식 없이 붙여넣기'를 가로채므로 새로 설치하면 이것을 쓴다
+    /// (이미 저장된 단축키는 그대로 두고, 설정에서 겹친다는 경고를 보여 준다).
+    public nonisolated static let defaultHotKey = KeyCombo(keyCode: UInt32(kVK_ANSI_V), carbonModifiers: UInt32(cmdKey | controlKey))
+    /// 1.2 까지의 기본 단축키.
+    public nonisolated static let legacyHotKey = KeyCombo(keyCode: UInt32(kVK_ANSI_V), carbonModifiers: UInt32(cmdKey | shiftKey))
     public static let limitChoices = [20, 50, 100, 200, 500]
     public nonisolated static let defaultRetentionDays = 7
     /// 0 = 기간 제한 없음.
@@ -141,7 +147,16 @@ final class ClipboardMonitor {
         }
         if let string = pasteboard.string(forType: .string), !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             if settings.values.skipSecrets, ClipboardPrivacy.looksLikeSecret(string) { return }
-            history.add(.text(string, source: source))
+            // 아주 긴 글(로그 등)은 기록 파일을 복사할 때마다 다시 써야 하므로 건너뛴다.
+            guard ClipboardLimits.acceptsText(string) else {
+                IsletLog.clipboard.info("글이 너무 커서 기록하지 않음: \(string.utf8.count, privacy: .public) 바이트")
+                return
+            }
+            let pasteboard = pasteboard
+            let rich = settings.values.recordRichText
+                ? ClipboardLimits.richPayload(available: types) { pasteboard.data(forType: NSPasteboard.PasteboardType($0)) }
+                : [:]
+            history.add(history.makeTextItem(string, rich: rich, source: source))
             return
         }
         guard settings.values.recordImages else { return }
@@ -171,11 +186,17 @@ final class ClipboardMonitor {
 /// 기록에서 고른 항목을 붙여넣기 보드에 다시 쓰고, (손쉬운 사용 권한이 있으면) 앞의 앱에 ⌘V 를 보낸다.
 @MainActor
 enum ClipboardPaster {
-    static func write(_ item: ClipItem, history: ClipboardHistory, to pasteboard: NSPasteboard = .general) {
+    /// - Parameter plain: true 면 서식을 빼고 글만 쓴다 (⇧↩).
+    static func write(_ item: ClipItem, history: ClipboardHistory, plain: Bool = false, to pasteboard: NSPasteboard = .general) {
         pasteboard.clearContents()
         switch item.kind {
         case .text:
-            pasteboard.setString(item.text ?? "", forType: .string)
+            let entry = NSPasteboardItem()
+            if !plain {
+                for (type, data) in history.richData(for: item) { entry.setData(data, forType: NSPasteboard.PasteboardType(type)) }
+            }
+            entry.setString(item.text ?? "", forType: .string)
+            pasteboard.writeObjects([entry])
         case .files:
             pasteboard.writeObjects((item.paths ?? []).map { URL(fileURLWithPath: $0) as NSURL })
         case .image:
@@ -184,6 +205,46 @@ enum ClipboardPaster {
                 if let tiff = NSImage(data: data)?.tiffRepresentation { pasteboard.setData(tiff, forType: .tiff) }
             }
         }
+    }
+
+    /// 여러 항목을 한 번에 붙일 수 있으면 이어서 쓰고 true. 섞여 있어(이미지 등) 하나씩 붙여야 하면 false.
+    static func writeJoined(_ items: [ClipItem], history: ClipboardHistory, plain: Bool, to pasteboard: NSPasteboard = .general) -> Bool {
+        switch ClipMerge.plan(items.map(\.kind)) {
+        case .sequence:
+            return false
+        case .joinedFiles:
+            pasteboard.clearContents()
+            pasteboard.writeObjects(ClipMerge.joinedPaths(items.map { $0.paths ?? [] }).map { URL(fileURLWithPath: $0) as NSURL })
+            return true
+        case .joinedText:
+            let text = ClipMerge.joinedText(items.map { $0.text ?? "" })
+            pasteboard.clearContents()
+            let entry = NSPasteboardItem()
+            if !plain, items.contains(where: \.hasRichText), let rtf = joinedRTF(items, history: history) {
+                entry.setData(rtf, forType: .rtf)
+            }
+            entry.setString(text, forType: .string)
+            pasteboard.writeObjects([entry])
+            return true
+        }
+    }
+
+    /// 서식 있는 글을 이어 하나의 RTF 로 (서식이 없는 항목은 일반 글로).
+    private static func joinedRTF(_ items: [ClipItem], history: ClipboardHistory) -> Data? {
+        let result = NSMutableAttributedString()
+        for (index, item) in items.enumerated() {
+            if index > 0 { result.append(NSAttributedString(string: ClipMerge.separator)) }
+            result.append(attributed(item, history: history))
+        }
+        return result.rtf(from: NSRange(location: 0, length: result.length), documentAttributes: [:])
+    }
+
+    private static func attributed(_ item: ClipItem, history: ClipboardHistory) -> NSAttributedString {
+        let rich = history.richData(for: item)
+        if let data = rich["com.apple.flat-rtfd"], let s = NSAttributedString(rtfd: data, documentAttributes: nil) { return s }
+        if let data = rich["public.rtf"], let s = NSAttributedString(rtf: data, documentAttributes: nil) { return s }
+        if let data = rich["public.html"], let s = NSAttributedString(html: data, documentAttributes: nil) { return s }
+        return NSAttributedString(string: item.text ?? "")
     }
 
     /// ⌘V 키 입력을 시스템에 보낸다. 손쉬운 사용 권한이 없으면 false (붙여넣기 보드에만 들어감).

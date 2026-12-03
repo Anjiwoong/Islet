@@ -42,7 +42,7 @@ public final class LauncherFeature: IsletFeature {
         for binding in store.bindings {
             guard let combo = binding.combo else { continue }
             let id = binding.id
-            let result = HotKeyCenter.shared.register(combo) { [weak self] in
+            let result = HotKeyCenter.shared.register(combo, owner: LauncherBinding.ownerName(binding.displayName)) { [weak self] in
                 // 최신 설정 기준으로 실행 (경로가 바뀌었을 수 있으므로).
                 guard let current = self?.store.bindings.first(where: { $0.id == id }) else { return }
                 AppToggler.toggle(current)

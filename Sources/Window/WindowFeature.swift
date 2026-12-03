@@ -77,7 +77,7 @@ public final class WindowFeature: NSObject, IsletFeature {
         var errors: [WindowAction: String] = [:]
         for action in WindowAction.allCases {
             guard let combo = store.combo(for: action) else { continue }
-            switch HotKeyCenter.shared.register(combo, handler: { WindowManager.perform(action) }) {
+            switch HotKeyCenter.shared.register(combo, owner: "윈도우 정렬: \(action.title)", handler: { WindowManager.perform(action) }) {
             case .success(let token): tokens.append(token)
             case .failure(.alreadyTaken): errors[action] = "이미 다른 앱·기능이 사용 중"
             case .failure(.failed(let status)): errors[action] = "등록 실패 (\(status))"
@@ -111,7 +111,7 @@ struct WindowSettingsView: View {
                     Section(section.rawValue) {
                         ForEach(section.actions) { action in
                             LabeledContent {
-                                ShortcutRecorder(combo: store.combo(for: action)) { store.setCombo($0, for: action) }
+                                ShortcutRecorder(combo: store.combo(for: action), owner: "윈도우 정렬: \(action.title)") { store.setCombo($0, for: action) }
                             } label: {
                                 Label {
                                     VStack(alignment: .leading, spacing: 2) {

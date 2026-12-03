@@ -255,7 +255,7 @@ private struct AppDetail: View {
             Form {
                 Section {
                     LabeledContent {
-                        ShortcutRecorder(combo: model.combo(app)) { combo in
+                        ShortcutRecorder(combo: model.combo(app), owner: LauncherBinding.ownerName(app.name)) { combo in
                             model.launcher.setCombo(combo, forAppPath: app.path, bundleIdentifier: app.bundleIdentifier, displayName: app.name)
                         }
                     } label: {

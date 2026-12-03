@@ -17,6 +17,8 @@ public final class HotKeyCenter {
 
     private struct Entry {
         let combo: KeyCombo
+        /// 이 단축키를 쓰는 기능 이름 (겹칠 때 알려 주기용).
+        let owner: String?
         let handler: () -> Void
         var ref: EventHotKeyRef?
     }
@@ -32,11 +34,11 @@ public final class HotKeyCenter {
 
     /// 단축키 등록. 반환된 토큰으로 해제한다.
     @discardableResult
-    public func register(_ combo: KeyCombo, handler: @escaping () -> Void) -> Result<Token, RegistrationError> {
+    public func register(_ combo: KeyCombo, owner: String? = nil, handler: @escaping () -> Void) -> Result<Token, RegistrationError> {
         installEventHandlerIfNeeded()
         let id = nextID
         nextID += 1
-        var entry = Entry(combo: combo, handler: handler, ref: nil)
+        var entry = Entry(combo: combo, owner: owner, handler: handler, ref: nil)
         if !isPaused {
             switch registerCarbon(combo, id: id) {
             case .success(let ref): entry.ref = ref
@@ -50,6 +52,11 @@ public final class HotKeyCenter {
     public func unregister(_ token: Token) {
         guard let entry = entries.removeValue(forKey: token) else { return }
         if let ref = entry.ref { UnregisterEventHotKey(ref) }
+    }
+
+    /// 이 조합을 이미 쓰는 Islet 기능 이름들 (이름 없이 등록한 것은 "Islet 의 다른 기능").
+    public func owners(of combo: KeyCombo) -> [String] {
+        entries.values.filter { $0.combo == combo }.map { $0.owner ?? "Islet 의 다른 기능" }
     }
 
     public func unregisterAll() {

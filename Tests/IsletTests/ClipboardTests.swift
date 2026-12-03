@@ -1,5 +1,7 @@
 import AppKit
+import Carbon.HIToolbox
 import XCTest
+import IsletCore
 @testable import Clipboard
 
 @MainActor
@@ -100,7 +102,7 @@ final class ClipboardTests: XCTestCase {
         h.add(.text("one")); h.add(.text("two")); h.add(.text("three"))
         let model = ClipboardPopupModel(history: h)
         var pasted: [String] = []
-        model.onPaste = { pasted.append($0.text ?? "") }
+        model.onPaste = { item, _ in pasted.append(item.text ?? "") }
         model.move(1); model.move(5)
         XCTAssertEqual(model.selection, 2)
         model.move(-10)
@@ -117,8 +119,11 @@ final class ClipboardTests: XCTestCase {
         XCTAssertEqual(h.items.map(\.text), ["three", "two"])
     }
 
-    func testDefaultHotKeyIsCommandShiftV() {
-        XCTAssertEqual(ClipboardSettings.defaultHotKey.displayString, "⇧⌘V")
+    func testDefaultHotKeyAvoidsPasteAsPlainText() {
+        XCTAssertEqual(ClipboardSettings.defaultHotKey.displayString, "⌃⌘V")
+        // 새 기본값은 흔한 앱 단축키·예전 기본값과 겹치지 않는다
+        XCTAssertNil(ShortcutConflicts.warning(for: ClipboardSettings.defaultHotKey, isletOwners: [], systemShortcuts: []))
+        XCTAssertNotNil(ShortcutConflicts.warning(for: ClipboardSettings.legacyHotKey, isletOwners: [], systemShortcuts: []))
         let old = #"{"limit":50}"#.data(using: .utf8)!
         let values = try? JSONDecoder().decode(ClipboardSettings.Values.self, from: old)
         XCTAssertEqual(values?.limit, 50)
@@ -234,5 +239,141 @@ final class ClipboardImageConversionTests: XCTestCase {
             done.fulfill()
         }
         wait(for: [done], timeout: 5)
+    }
+
+}
+
+@MainActor
+final class ClipboardRichTests: XCTestCase {
+
+    private func tempHistory() -> (ClipboardHistory, URL) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("clip-rich-\(UUID().uuidString)")
+        return (ClipboardHistory(directory: dir), dir)
+    }
+
+    func testRichPayloadPrefersRichFormatsWithinLimit() {
+        let small = Data(repeating: 1, count: 10)
+        let huge = Data(repeating: 1, count: ClipboardLimits.maximumRichBytes + 1)
+        let payload = ClipboardLimits.richPayload(available: ["public.utf8-plain-text", "public.rtf", "public.html", "com.apple.flat-rtfd"]) { type in
+            type == "com.apple.flat-rtfd" ? huge : small
+        }
+        // 너무 큰 RTFD 는 버리고 RTF·HTML 은 남긴다
+        XCTAssertEqual(Set(payload.keys), ["public.rtf", "public.html"])
+        XCTAssertTrue(ClipboardLimits.richPayload(available: ["public.utf8-plain-text"]) { _ in small }.isEmpty)
+        // 합계 상한
+        let half = Data(repeating: 1, count: ClipboardLimits.maximumRichBytes / 2 + 1)
+        XCTAssertEqual(ClipboardLimits.richPayload(available: ClipboardLimits.richTypes) { _ in half }.count, 1)
+    }
+
+    func testTextSizeLimit() {
+        XCTAssertTrue(ClipboardLimits.acceptsText(String(repeating: "a", count: ClipboardLimits.maximumTextBytes)))
+        XCTAssertFalse(ClipboardLimits.acceptsText(String(repeating: "a", count: ClipboardLimits.maximumTextBytes + 1)))
+        // 한글은 바이트로 센다 (글자당 3바이트)
+        XCTAssertFalse(ClipboardLimits.acceptsText(String(repeating: "가", count: ClipboardLimits.maximumTextBytes / 3 + 1)))
+    }
+
+    func testRichTextStoredAsFilesAndCleanedUp() throws {
+        let (h, dir) = tempHistory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let rtf = Data("{\\rtf1 hello}".utf8)
+        let item = h.makeTextItem("hello", rich: ["public.rtf": rtf], source: nil)
+        XCTAssertTrue(item.hasRichText)
+        h.add(item)
+        XCTAssertEqual(h.richData(for: h.items[0])["public.rtf"], rtf)
+        let file = try XCTUnwrap(item.richFiles?["public.rtf"])
+        let url = h.richDirectory.appendingPathComponent(file)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        // 같은 글을 서식 없이 다시 복사하면 마지막 복사를 따르고 예전 서식 파일은 지운다
+        h.add(h.makeTextItem("hello", source: nil))
+        XCTAssertEqual(h.items.count, 1)
+        XCTAssertFalse(h.items[0].hasRichText)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        // 지우면 파일도 지운다
+        let again = h.makeTextItem("hello", rich: ["public.html": Data("<b>hello</b>".utf8)], source: nil)
+        h.add(again)
+        let htmlURL = h.richDirectory.appendingPathComponent(try XCTUnwrap(again.richFiles?["public.html"]))
+        h.remove(h.items[0].id)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: htmlURL.path))
+        // 예전 기록(서식 필드 없음)도 읽힌다
+        let old = #"[{"id":"\#(UUID().uuidString)","kind":"text","text":"x","contentKey":"text:1","date":0,"pinned":false}]"#
+        let decoded = try JSONDecoder().decode([ClipItem].self, from: Data(old.utf8))
+        XCTAssertFalse(decoded[0].hasRichText)
+    }
+
+    func testMergePlan() {
+        XCTAssertEqual(ClipMerge.plan([.text, .text]), .joinedText)
+        XCTAssertEqual(ClipMerge.plan([.files, .files]), .joinedFiles)
+        XCTAssertEqual(ClipMerge.plan([.text, .image]), .sequence)
+        XCTAssertEqual(ClipMerge.plan([.text, .files]), .sequence)
+        XCTAssertEqual(ClipMerge.plan([]), .sequence)
+        XCTAssertEqual(ClipMerge.joinedText(["a", "b", "c"]), "a\nb\nc")
+        XCTAssertEqual(ClipMerge.joinedPaths([["/a", "/b"], ["/b", "/c"]]), ["/a", "/b", "/c"])
+        let a = UUID(), b = UUID()
+        XCTAssertEqual(ClipMerge.toggle(b, in: ClipMerge.toggle(a, in: [])), [a, b])
+        XCTAssertEqual(ClipMerge.toggle(a, in: [a, b]), [b])
+    }
+
+    func testPopupMarksPasteInOrder() {
+        let (h, dir) = tempHistory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        h.add(.text("one")); h.add(.text("two")); h.add(.text("three"))  // 목록: three, two, one
+        let model = ClipboardPopupModel(history: h)
+        var many: [[String]] = []
+        var plainFlags: [Bool] = []
+        model.onPasteMany = { items, plain in many.append(items.map { $0.text ?? "" }); plainFlags.append(plain) }
+        model.toggleMark(at: 2)   // one
+        model.toggleMark(at: 0)   // three
+        XCTAssertEqual(model.markOrder(of: h.items[2].id), 1)
+        model.paste(plain: true)
+        XCTAssertEqual(many, [["one", "three"]])
+        XCTAssertEqual(plainFlags, [true])
+        // 번호를 눌러 바로 붙이면 고른 것과 상관없이 그 항목만
+        var single: [String] = []
+        model.onPaste = { item, _ in single.append(item.text ?? "") }
+        model.paste(at: 1)
+        XCTAssertEqual(single, ["two"])
+    }
+}
+
+@MainActor
+final class ShortcutConflictTests: XCTestCase {
+    func testWarnings() {
+        let cmdShiftV = KeyCombo(keyCode: UInt32(kVK_ANSI_V), carbonModifiers: UInt32(cmdKey | shiftKey))
+        XCTAssertNotNil(ShortcutConflicts.warning(for: cmdShiftV, isletOwners: [], systemShortcuts: []))
+        // Islet 안의 다른 기능이 먼저: 그 이름을 보여 준다
+        XCTAssertTrue(ShortcutConflicts.warning(for: cmdShiftV, isletOwners: ["색상 추출"], systemShortcuts: [])?.contains("색상 추출") == true)
+        let custom = KeyCombo(keyCode: UInt32(kVK_ANSI_K), carbonModifiers: UInt32(controlKey | optionKey | cmdKey))
+        XCTAssertNil(ShortcutConflicts.warning(for: custom, isletOwners: [], systemShortcuts: []))
+        XCTAssertNotNil(ShortcutConflicts.warning(for: custom, isletOwners: [], systemShortcuts: [custom]))
+        XCTAssertNotNil(ShortcutConflicts.warning(for: KeyCombo(keyCode: UInt32(kVK_ANSI_C), carbonModifiers: UInt32(cmdKey)),
+                                                  isletOwners: [], systemShortcuts: []))
+    }
+
+    func testSymbolicHotKeyParsing() {
+        let entries: [[String: Any]] = [
+            [kHISymbolicHotKeyCode as String: NSNumber(value: kVK_Space), kHISymbolicHotKeyModifiers as String: NSNumber(value: cmdKey),
+             kHISymbolicHotKeyEnabled as String: true],
+            // 꺼진 단축키는 뺀다
+            [kHISymbolicHotKeyCode as String: NSNumber(value: kVK_ANSI_4), kHISymbolicHotKeyModifiers as String: NSNumber(value: cmdKey | shiftKey),
+             kHISymbolicHotKeyEnabled as String: false],
+            // ⌘⌥⌃⇧ 밖의 비트(기능 키 등)는 무시
+            [kHISymbolicHotKeyCode as String: NSNumber(value: kVK_LeftArrow), kHISymbolicHotKeyModifiers as String: NSNumber(value: controlKey | 0x800000),
+             kHISymbolicHotKeyEnabled as String: true],
+        ]
+        XCTAssertEqual(ShortcutConflicts.combos(fromSymbolicHotKeys: entries), [
+            KeyCombo(keyCode: UInt32(kVK_Space), carbonModifiers: UInt32(cmdKey)),
+            KeyCombo(keyCode: UInt32(kVK_LeftArrow), carbonModifiers: UInt32(controlKey)),
+        ])
+    }
+
+    func testHotKeyCenterOwners() {
+        let combo = KeyCombo(keyCode: UInt32(kVK_F19), carbonModifiers: UInt32(controlKey | optionKey | shiftKey | cmdKey))
+        guard case .success(let token) = HotKeyCenter.shared.register(combo, owner: "테스트 기능", handler: {}) else {
+            return XCTFail("등록 실패")
+        }
+        defer { HotKeyCenter.shared.unregister(token) }
+        XCTAssertEqual(HotKeyCenter.shared.owners(of: combo), ["테스트 기능"])
+        XCTAssertNil(ShortcutConflicts.currentWarning(for: combo, owner: "테스트 기능"))
+        XCTAssertNotNil(ShortcutConflicts.currentWarning(for: combo, owner: "다른 기능"))
     }
 }

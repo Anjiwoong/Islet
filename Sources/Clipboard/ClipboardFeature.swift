@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import IsletCore
 
-/// 클립보드 기록: 텍스트·이미지·파일 복사 기록, ⌘⇧V 검색 팝업, 고정·삭제, 민감 항목·앱 제외. 기록은 이 Mac 에만 저장한다.
+/// 클립보드 기록: 글(서식 포함)·이미지·파일 복사 기록, 단축키(기본 ⌃⌘V) 검색 팝업, 고정·삭제, 민감 항목·앱 제외. 기록은 이 Mac 에만 저장한다.
 @MainActor
 public final class ClipboardFeature: IsletFeature, ObservableObject {
     public let id = "clipboard"
@@ -66,7 +66,7 @@ public final class ClipboardFeature: IsletFeature, ObservableObject {
         unregisterHotKey()
         hotKeyError = nil
         guard started, settings.values.enabled, let combo = settings.values.hotKey else { return }
-        switch HotKeyCenter.shared.register(combo, handler: { [weak self] in self?.showPopup() }) {
+        switch HotKeyCenter.shared.register(combo, owner: title, handler: { [weak self] in self?.showPopup() }) {
         case .success(let token): hotKeyToken = token
         case .failure(.alreadyTaken): hotKeyError = "\(combo.displayString) 는 다른 곳에서 쓰고 있습니다."
         case .failure: hotKeyError = "단축키를 등록하지 못했습니다."
@@ -94,7 +94,7 @@ struct ClipboardSettingsView: View {
                 if settings.values.enabled {
                     LabeledContent("기록 열기") {
                         HStack {
-                            ShortcutRecorder(combo: settings.values.hotKey) { settings.values.hotKey = $0 }
+                            ShortcutRecorder(combo: settings.values.hotKey, owner: feature.title) { settings.values.hotKey = $0 }
                             if settings.values.hotKey != ClipboardSettings.defaultHotKey {
                                 Button("기본값") { settings.values.hotKey = ClipboardSettings.defaultHotKey }
                             }
@@ -112,10 +112,15 @@ struct ClipboardSettingsView: View {
                         }
                     }
                     Toggle("이미지도 기록", isOn: $settings.values.recordImages)
+                    Toggle(isOn: $settings.values.recordRichText) {
+                        Text("서식 있는 글은 서식째 기록")
+                        Text("굵게·표·링크 같은 서식을 함께 기록해 ↩ 로 서식째, ⇧↩ 로 글만 붙여넣습니다. 서식 데이터는 항목당 5MB 까지 기록 폴더에 따로 둡니다.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     Button("기록 열기") { feature.showPopup() }
                 }
             } footer: {
-                Text("팝업에서 ↑↓ 로 고르고 ↩ 로 붙여넣습니다 (⌥↩ 복사만 · ⌘P 고정 · ⌘⌫ 삭제 · ⌘1~9 바로 붙여넣기). 고정한 항목은 개수 제한과 상관없이 남습니다.")
+                Text("팝업에서 ↑↓ 로 고르고 ↩ 로 붙여넣습니다 (⇧↩ 서식 없이 · ⇥ 또는 ⌘클릭으로 여러 개를 골라 ↩ 로 고른 순서대로 이어 붙이기 · ⌥↩ 복사만 · ⌘P 고정 · ⌘⌫ 삭제 · ⌘1~9 바로 붙여넣기). 고정한 항목은 개수 제한과 상관없이 남습니다. 1MB 가 넘는 글은 기록하지 않습니다.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 

@@ -35,8 +35,8 @@ public final class QuickTools: ObservableObject {
     @Published public var inputSourceName = ""
     /// 클립보드 기록 개수 (타일 부제목).
     @Published public var clipboardCount = 0
-    /// 클립보드 기록 단축키 표시 ("⇧⌘V", 없으면 빈 문자열).
-    @Published public var clipboardShortcut = "⇧⌘V"
+    /// 클립보드 기록 단축키 표시 ("⌃⌘V", 없으면 빈 문자열).
+    @Published public var clipboardShortcut = "⌃⌘V"
     /// 파일 보관함에 담긴 개수.
     @Published public var shelfCount = 0
 
@@ -85,7 +85,7 @@ public final class QuickTools: ObservableObject {
     public func toggleKeyboardClean() { onToggleKeyboardClean() }
     public func toggleInputSource() { onToggleInputSource() }
 
-    /// 클립보드 타일 부제목: "24개 · ⇧⌘V".
+    /// 클립보드 타일 부제목: "24개 · ⌃⌘V".
     public func clipboardDetail(emptyText: String) -> String {
         guard clipboardCount > 0 else { return emptyText.isEmpty ? "기록 열기" : emptyText }
         return clipboardShortcut.isEmpty ? "\(clipboardCount)개" : "\(clipboardCount)개 · \(clipboardShortcut)"

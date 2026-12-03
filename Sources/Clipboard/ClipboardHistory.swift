@@ -17,6 +17,8 @@ public struct ClipItem: Codable, Identifiable, Equatable, Sendable {
     /// 이미지: 기록 폴더 안 PNG 파일 이름.
     public var imageFile: String?
     public var imageSize: CGSize?
+    /// 서식 있는 글: 붙여넣기 보드 형식(public.rtf 등) → 기록 폴더 안 파일 이름. 없으면 일반 글만.
+    public var richFiles: [String: String]?
     /// 같은 내용인지 가리는 키 (종류 + 내용 해시).
     public let contentKey: String
     public var sourceBundleID: String?
@@ -24,13 +26,15 @@ public struct ClipItem: Codable, Identifiable, Equatable, Sendable {
     public var pinned: Bool
 
     public init(id: UUID = UUID(), kind: Kind, text: String? = nil, paths: [String]? = nil, imageFile: String? = nil,
-                imageSize: CGSize? = nil, contentKey: String, sourceBundleID: String? = nil, date: Date = Date(), pinned: Bool = false) {
+                imageSize: CGSize? = nil, richFiles: [String: String]? = nil, contentKey: String, sourceBundleID: String? = nil,
+                date: Date = Date(), pinned: Bool = false) {
         self.id = id
         self.kind = kind
         self.text = text
         self.paths = paths
         self.imageFile = imageFile
         self.imageSize = imageSize
+        self.richFiles = richFiles
         self.contentKey = contentKey
         self.sourceBundleID = sourceBundleID
         self.date = date
@@ -44,6 +48,12 @@ public struct ClipItem: Codable, Identifiable, Equatable, Sendable {
     public static func files(_ paths: [String], source: String? = nil, date: Date = Date()) -> ClipItem {
         ClipItem(kind: .files, paths: paths, contentKey: "files:" + hash(Data(paths.joined(separator: "\n").utf8)), sourceBundleID: source, date: date)
     }
+
+    /// 서식째 기록한 글인지.
+    public var hasRichText: Bool { !(richFiles ?? [:]).isEmpty }
+
+    /// 이 항목이 기록 폴더에 둔 파일 이름들 (이미지·서식).
+    var storedFiles: [String] { [imageFile].compactMap { $0 } + (richFiles.map { Array($0.values) } ?? []) }
 
     static func hash(_ data: Data) -> String {
         SHA256.hash(data: data).prefix(16).map { String(format: "%02x", $0) }.joined()
@@ -95,6 +105,8 @@ public final class ClipboardHistory: ObservableObject {
     public let directory: URL
     private var indexURL: URL { directory.appendingPathComponent("history.json") }
     var imagesDirectory: URL { directory.appendingPathComponent("Images", isDirectory: true) }
+    /// 서식 있는 글 데이터 (RTF·HTML 등).
+    var richDirectory: URL { directory.appendingPathComponent("Rich", isDirectory: true) }
     private let fileManager = FileManager.default
     private var saveWork: DispatchWorkItem?
 
@@ -131,7 +143,7 @@ public final class ClipboardHistory: ObservableObject {
         guard !expired.isEmpty else { return }
         let ids = Set(expired.map(\.id))
         items.removeAll { ids.contains($0.id) }
-        expired.compactMap(\.imageFile).forEach(removeImage)
+        expired.forEach(removeFiles)
         save()
     }
 
@@ -151,7 +163,11 @@ public final class ClipboardHistory: ObservableObject {
             existing.sourceBundleID = item.sourceBundleID ?? existing.sourceBundleID
             // 같은 이미지를 다시 넣으면 새로 만든 파일은 지운다.
             if let newFile = item.imageFile, newFile != existing.imageFile { removeImage(newFile) }
+            // 같은 글을 다시 복사하면 서식은 마지막 복사를 따른다.
+            let oldRich = existing.richFiles
+            if existing.kind == .text { existing.richFiles = item.richFiles }
             items.insert(existing, at: 0)
+            for file in (oldRich ?? [:]).values where !(existing.richFiles ?? [:]).values.contains(file) { removeRichFile(file) }
         } else {
             items.insert(item, at: 0)
         }
@@ -176,6 +192,36 @@ public final class ClipboardHistory: ObservableObject {
         return ClipItem(kind: .image, imageFile: name, imageSize: size, contentKey: key, sourceBundleID: source, date: date)
     }
 
+    /// 글 항목을 만든다. 서식 데이터(`rich`: 형식 → 데이터)는 기록 폴더의 별도 파일로 둔다.
+    public func makeTextItem(_ text: String, rich: [String: Data] = [:], source: String?, date: Date = Date()) -> ClipItem {
+        var item = ClipItem.text(text, source: source, date: date)
+        guard !rich.isEmpty else { return item }
+        var files: [String: String] = [:]
+        do {
+            try PrivateStorage.prepareDirectory(directory, excludeFromBackup: true, base: directory.deletingLastPathComponent())
+            try PrivateStorage.prepareDirectory(richDirectory)
+            for (type, data) in rich {
+                let name = UUID().uuidString + "." + ClipboardLimits.fileExtension(for: type)
+                try PrivateStorage.write(data, to: richDirectory.appendingPathComponent(name))
+                files[type] = name
+            }
+        } catch {
+            files.values.forEach { try? fileManager.removeItem(at: richDirectory.appendingPathComponent($0)) }
+            return item
+        }
+        item.richFiles = files
+        return item
+    }
+
+    /// 서식 데이터 (형식 → 데이터). 파일이 없어진 형식은 뺀다.
+    public func richData(for item: ClipItem) -> [String: Data] {
+        var result: [String: Data] = [:]
+        for (type, file) in item.richFiles ?? [:] {
+            if let data = try? Data(contentsOf: richDirectory.appendingPathComponent(file)) { result[type] = data }
+        }
+        return result
+    }
+
     public func imageURL(for item: ClipItem) -> URL? {
         item.imageFile.map { imagesDirectory.appendingPathComponent($0) }
     }
@@ -190,7 +236,7 @@ public final class ClipboardHistory: ObservableObject {
     public func remove(_ id: UUID) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         let item = items.remove(at: index)
-        if let file = item.imageFile { removeImage(file) }
+        removeFiles(item)
         scheduleSave()
     }
 
@@ -198,7 +244,7 @@ public final class ClipboardHistory: ObservableObject {
     public func clear(keepPinned: Bool = true) {
         let removed = items.filter { !keepPinned || !$0.pinned }
         items.removeAll { !keepPinned || !$0.pinned }
-        removed.compactMap(\.imageFile).forEach(removeImage)
+        removed.forEach(removeFiles)
         scheduleSave()
     }
 
@@ -207,16 +253,29 @@ public final class ClipboardHistory: ObservableObject {
     private func trim() {
         var unpinned = 0
         var kept: [ClipItem] = []
+        var dropped: [ClipItem] = []
         for item in items {
             if item.pinned { kept.append(item); continue }
             unpinned += 1
             if unpinned <= max(limit, 1) {
                 kept.append(item)
-            } else if let file = item.imageFile {
-                removeImage(file)
+            } else {
+                dropped.append(item)
             }
         }
         if kept.count != items.count { items = kept }
+        dropped.forEach(removeFiles)
+    }
+
+    /// 항목이 쓰던 파일(이미지·서식)을 지운다. 다른 항목이 같은 파일을 쓰면 남긴다.
+    private func removeFiles(_ item: ClipItem) {
+        if let file = item.imageFile { removeImage(file) }
+        (item.richFiles ?? [:]).values.forEach(removeRichFile)
+    }
+
+    private func removeRichFile(_ file: String) {
+        guard !items.contains(where: { ($0.richFiles ?? [:]).values.contains(file) }) else { return }
+        try? fileManager.removeItem(at: richDirectory.appendingPathComponent(file))
     }
 
     private func removeImage(_ file: String) {
@@ -231,11 +290,19 @@ public final class ClipboardHistory: ObservableObject {
         items = stored.filter { item in
             guard item.kind == .image, let file = item.imageFile else { return true }
             return fileManager.fileExists(atPath: imagesDirectory.appendingPathComponent(file).path)
+        }.map { item in
+            // 서식 파일이 없어졌으면 일반 글로 둔다.
+            guard let rich = item.richFiles else { return item }
+            var item = item
+            let present = rich.filter { fileManager.fileExists(atPath: richDirectory.appendingPathComponent($0.value).path) }
+            item.richFiles = present.isEmpty ? nil : present
+            return item
         }
         // 예전 버전이 0755/0644 로 만든 기록도 본인만 읽게 고치고 백업에서 뺀다.
         try? PrivateStorage.prepareDirectory(directory, excludeFromBackup: true, base: directory.deletingLastPathComponent())
         PrivateStorage.restrictFile(indexURL)
         PrivateStorage.restrictFiles(in: imagesDirectory)
+        PrivateStorage.restrictFiles(in: richDirectory)
         trim()
         prune()
     }
@@ -327,5 +394,72 @@ public enum ClipboardPrivacy {
     private static func isEmail(_ t: String) -> Bool {
         let parts = t.split(separator: "@", omittingEmptySubsequences: false)
         return parts.count == 2 && !parts[0].isEmpty && parts[1].contains(".") && !parts[1].hasPrefix(".")
+    }
+}
+
+/// 기록 크기 상한과 서식 형식 고르기 (순수 로직 — 테스트 대상).
+public enum ClipboardLimits {
+    /// 글이 이보다 크면(UTF-8 바이트) 기록하지 않는다. 기록 파일 전체를 복사할 때마다 다시 쓰므로.
+    public static let maximumTextBytes = 1_000_000
+    /// 한 항목의 서식 데이터 합계 상한. 넘는 형식은 버리고 일반 글만 남긴다.
+    public static let maximumRichBytes = 5 * 1024 * 1024
+
+    /// 서식째 기록할 형식 (앞이 우선: 그림이 든 서식 → 일반 서식 → 웹 문서).
+    public static let richTypes = ["com.apple.flat-rtfd", "public.rtf", "public.html"]
+
+    public static func acceptsText(_ text: String) -> Bool { text.utf8.count <= maximumTextBytes }
+
+    /// 붙여넣기 보드에 있는 형식 가운데 상한 안에 드는 서식 데이터를 고른다.
+    public static func richPayload(available types: [String], read: (String) -> Data?) -> [String: Data] {
+        var result: [String: Data] = [:]
+        var total = 0
+        for type in richTypes where types.contains(type) {
+            guard let data = read(type), !data.isEmpty, total + data.count <= maximumRichBytes else { continue }
+            result[type] = data
+            total += data.count
+        }
+        return result
+    }
+
+    static func fileExtension(for type: String) -> String {
+        switch type {
+        case "com.apple.flat-rtfd": "rtfd"
+        case "public.rtf": "rtf"
+        case "public.html": "html"
+        default: "data"
+        }
+    }
+}
+
+/// 여러 항목을 골라 순서대로 이어 붙이는 방법 (순수 로직 — 테스트 대상).
+public enum ClipMerge {
+    public enum Plan: Equatable, Sendable {
+        /// 모두 글: 줄바꿈으로 이어 한 번에 붙인다.
+        case joinedText
+        /// 모두 파일: 파일 목록 하나로.
+        case joinedFiles
+        /// 섞였거나 이미지가 있음: 하나씩 차례로 붙인다.
+        case sequence
+    }
+
+    public static let separator = "\n"
+
+    public static func plan(_ kinds: [ClipItem.Kind]) -> Plan {
+        if !kinds.isEmpty, kinds.allSatisfy({ $0 == .text }) { return .joinedText }
+        if !kinds.isEmpty, kinds.allSatisfy({ $0 == .files }) { return .joinedFiles }
+        return .sequence
+    }
+
+    public static func joinedText(_ texts: [String]) -> String { texts.joined(separator: separator) }
+
+    /// 겹치는 파일은 한 번만, 고른 순서대로.
+    public static func joinedPaths(_ lists: [[String]]) -> [String] {
+        var seen = Set<String>()
+        return lists.flatMap { $0 }.filter { seen.insert($0).inserted }
+    }
+
+    /// 고른 순서 목록에서 하나를 넣거나 뺀다.
+    public static func toggle(_ id: UUID, in marked: [UUID]) -> [UUID] {
+        marked.contains(id) ? marked.filter { $0 != id } : marked + [id]
     }
 }

@@ -108,7 +108,7 @@ public final class ColorPickerSettings: ObservableObject {
         }
     }
 
-    /// ⌃⌥⌘C — 기존 단축키(⇧⌘V 클립보드, ⌥+글자 앱 실행 등)와 겹치지 않게.
+    /// ⌃⌥⌘C — 기존 단축키(⌃⌘V 클립보드, ⌥+글자 앱 실행 등)와 겹치지 않게.
     public nonisolated static let defaultHotKey = KeyCombo(keyCode: UInt32(kVK_ANSI_C), carbonModifiers: UInt32(cmdKey | optionKey | controlKey))
     public static let recentLimit = 12
 
@@ -202,7 +202,7 @@ public final class ColorPickerFeature: IsletFeature, ObservableObject {
         hotKeyToken = nil
         hotKeyError = nil
         guard started, settings.values.enabled, let combo = settings.values.hotKey else { return }
-        switch HotKeyCenter.shared.register(combo, handler: { [weak self] in self?.pick() }) {
+        switch HotKeyCenter.shared.register(combo, owner: title, handler: { [weak self] in self?.pick() }) {
         case .success(let token): hotKeyToken = token
         case .failure(.alreadyTaken): hotKeyError = "\(combo.displayString) 는 다른 곳에서 쓰고 있습니다."
         case .failure: hotKeyError = "단축키를 등록하지 못했습니다."
@@ -225,7 +225,7 @@ struct ColorPickerSettingsView: View {
                 if settings.values.enabled {
                     LabeledContent("단축키") {
                         HStack {
-                            ShortcutRecorder(combo: settings.values.hotKey) { settings.values.hotKey = $0 }
+                            ShortcutRecorder(combo: settings.values.hotKey, owner: feature.title) { settings.values.hotKey = $0 }
                             if settings.values.hotKey != ColorPickerSettings.defaultHotKey {
                                 Button("기본값") { settings.values.hotKey = ColorPickerSettings.defaultHotKey }
                             }

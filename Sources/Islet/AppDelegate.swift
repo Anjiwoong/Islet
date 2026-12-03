@@ -61,6 +61,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var onboarding = OnboardingWindowController(
         clipboardRecording: .init(get: { [unowned self] in self.clipboard.settings.values.enabled },
                                   set: { [unowned self] in self.clipboard.settings.values.enabled = $0 }),
+        clipboardHotKey: .init(get: { [unowned self] in self.clipboard.settings.values.hotKey },
+                               set: { [unowned self] in self.clipboard.settings.values.hotKey = $0 }),
         openSettings: { [weak self] in self?.showSettings(page: "general") })
     private let tools = QuickTools.shared
     private lazy var updater = AppUpdater(controls: general.updates)

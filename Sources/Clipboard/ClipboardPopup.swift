@@ -13,8 +13,13 @@ final class ClipboardPanel: NSPanel {
 final class ClipboardPopupModel: ObservableObject {
     @Published var query = "" { didSet { selection = 0 } }
     @Published var selection = 0
+    /// 이어 붙이려고 고른 항목 (고른 순서대로).
+    @Published var marked: [UUID] = []
     let history: ClipboardHistory
-    var onPaste: (ClipItem) -> Void = { _ in }
+    /// 붙여넣기 (두 번째 인자: 서식 없이).
+    var onPaste: (ClipItem, Bool) -> Void = { _, _ in }
+    /// 고른 여러 항목을 순서대로 이어 붙이기 (두 번째 인자: 서식 없이).
+    var onPasteMany: ([ClipItem], Bool) -> Void = { _, _ in }
     var onCopyOnly: (ClipItem) -> Void = { _ in }
     var onClose: () -> Void = {}
 
@@ -35,11 +40,34 @@ final class ClipboardPopupModel: ObservableObject {
         selection = min(max(selection + delta, 0), count - 1)
     }
 
-    func paste(at index: Int? = nil) {
+    /// ↩: 고른 항목이 있으면 그것들을 순서대로, 없으면 지금 줄을.
+    func paste(at index: Int? = nil, plain: Bool = false) {
+        let picked = markedItems
+        if index == nil, !picked.isEmpty {
+            onPasteMany(picked, plain)
+            return
+        }
         let list = items
         let i = index ?? selection
         guard list.indices.contains(i) else { return }
-        onPaste(list[i])
+        onPaste(list[i], plain)
+    }
+
+    /// 고른 순서대로의 항목 (그사이 지워진 것은 뺀다).
+    var markedItems: [ClipItem] {
+        marked.compactMap { id in history.items.first { $0.id == id } }
+    }
+
+    /// 이어 붙일 항목으로 고르기·빼기.
+    func toggleMark(at index: Int? = nil) {
+        let list = items
+        let i = index ?? selection
+        guard list.indices.contains(i) else { return }
+        marked = ClipMerge.toggle(list[i].id, in: marked)
+    }
+
+    func markOrder(of id: UUID) -> Int? {
+        marked.firstIndex(of: id).map { $0 + 1 }
     }
 
     func togglePinSelected() {
@@ -56,7 +84,7 @@ final class ClipboardPopupModel: ObservableObject {
     }
 }
 
-/// ⌘⇧V 로 여는 검색 가능한 클립보드 기록 팝업.
+/// 단축키(기본 ⌃⌘V)로 여는 검색 가능한 클립보드 기록 팝업.
 @MainActor
 final class ClipboardPopupController: NSObject, NSWindowDelegate {
     static let size = CGSize(width: 460, height: 500)
@@ -94,7 +122,8 @@ final class ClipboardPopupController: NSObject, NSWindowDelegate {
 
     func show() {
         let model = ClipboardPopupModel(history: history)
-        model.onPaste = { [weak self] in self?.paste($0) }
+        model.onPaste = { [weak self] item, plain in self?.paste(item, plain: plain) }
+        model.onPasteMany = { [weak self] items, plain in self?.pasteMany(items, plain: plain) }
         model.onCopyOnly = { [weak self] item in
             guard let self else { return }
             ClipboardPaster.write(item, history: self.history)
@@ -147,21 +176,52 @@ final class ClipboardPopupController: NSObject, NSWindowDelegate {
         return NSRect(x: x.rounded(), y: y.rounded(), width: Self.size.width, height: Self.size.height)
     }
 
-    private func paste(_ item: ClipItem) {
-        ClipboardPaster.write(item, history: history)
+    private func paste(_ item: ClipItem, plain: Bool) {
+        ClipboardPaster.write(item, history: history, plain: plain)
         close()
-        // Islet 이 앞에 와 있으면(메뉴바 패널에서 연 경우) 원래 앱을 다시 앞으로.
-        var delay = 0.08
+        // 패널이 내려가 키 입력이 원래 앱으로 돌아간 뒤에 ⌘V.
+        DispatchQueue.main.asyncAfter(deadline: .now() + returnToTargetApp()) { Self.sendPaste() }
+    }
+
+    /// 고른 여러 항목: 글끼리·파일끼리는 이어서 한 번에, 섞여 있으면 하나씩 차례로 붙인다.
+    private func pasteMany(_ items: [ClipItem], plain: Bool) {
+        guard !items.isEmpty else { return }
+        let joined = ClipboardPaster.writeJoined(items, history: history, plain: plain)
+        close()
+        let delay = returnToTargetApp()
+        guard !joined else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { Self.sendPaste() }
+            return
+        }
+        guard Permission.accessibility.isGranted else {
+            // 자동 붙여넣기를 못 하면 첫 항목만 복사해 둔다.
+            ClipboardPaster.write(items[0], history: history, plain: plain)
+            Self.sendPaste()
+            return
+        }
+        let history = history
+        for (index, item) in items.enumerated() {
+            // 앞 항목을 앱이 읽어 간 뒤에 다음 것을 쓰도록 간격을 둔다.
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay + Double(index) * 0.35) {
+                ClipboardPaster.write(item, history: history, plain: plain)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { _ = ClipboardPaster.sendPasteKeystroke() }
+            }
+        }
+    }
+
+    /// Islet 이 앞에 와 있으면(메뉴바 패널에서 연 경우) 원래 앱을 다시 앞으로. ⌘V 까지 기다릴 시간을 돌려준다.
+    private func returnToTargetApp() -> TimeInterval {
         if NSApp.isActive, let target = lastExternalApp, !target.isTerminated {
             target.activate()
-            delay = 0.25
+            return 0.25
         }
-        // 패널이 내려가 키 입력이 원래 앱으로 돌아간 뒤에 ⌘V.
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            if !ClipboardPaster.sendPasteKeystroke() {
-                IsletEvents.post(IsletEvent(kind: .general, symbol: "doc.on.clipboard", title: "복사했습니다",
-                                            detail: "⌘V 로 붙여넣으세요 (자동 붙여넣기는 손쉬운 사용 권한 필요)"))
-            }
+        return 0.08
+    }
+
+    private static func sendPaste() {
+        if !ClipboardPaster.sendPasteKeystroke() {
+            IsletEvents.post(IsletEvent(kind: .general, symbol: "doc.on.clipboard", title: "복사했습니다",
+                                        detail: "⌘V 로 붙여넣으세요 (자동 붙여넣기는 손쉬운 사용 권한 필요)"))
         }
     }
 
@@ -194,10 +254,15 @@ final class ClipboardPopupController: NSObject, NSWindowDelegate {
         case kVK_PageDown: model.move(8); return true
         case kVK_PageUp: model.move(-8); return true
         case kVK_Return, kVK_ANSI_KeypadEnter:
-            if flags == .option, let item = model.selectedItem { model.onCopyOnly(item) } else { model.paste() }
+            if flags == .option, let item = model.selectedItem { model.onCopyOnly(item) } else { model.paste(plain: flags == .shift) }
+            return true
+        case kVK_Tab where flags.isEmpty || flags == .shift:
+            // ⇥: 이어 붙일 항목으로 고르고 다음 줄로 (⇧⇥ 는 위로).
+            model.toggleMark()
+            model.move(flags == .shift ? -1 : 1)
             return true
         case kVK_Escape:
-            if model.query.isEmpty { close() } else { model.query = "" }
+            if !model.marked.isEmpty { model.marked = [] } else if model.query.isEmpty { close() } else { model.query = "" }
             return true
         case kVK_Delete where flags == .command, kVK_ForwardDelete where flags == .command:
             model.deleteSelected(); return true
@@ -259,13 +324,22 @@ struct ClipboardPopupView: View {
                     ScrollView {
                         LazyVStack(spacing: 2) {
                             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                                ClipRow(item: item, index: index, selected: index == model.selection, history: history)
+                                ClipRow(item: item, index: index, selected: index == model.selection, history: history,
+                                        markOrder: model.markOrder(of: item.id))
                                     .id(item.id)
-                                    .onTapGesture { model.paste(at: index) }
+                                    .onTapGesture {
+                                        // ⌘ 클릭: 이어 붙일 항목으로 고르기 · ⇧ 클릭: 서식 없이 붙여넣기.
+                                        let flags = NSEvent.modifierFlags
+                                        if flags.contains(.command) { model.toggleMark(at: index) } else { model.paste(at: index, plain: flags.contains(.shift)) }
+                                    }
                                     .onHover { if $0 { model.selection = index } }
                                     .contextMenu {
                                         Button("붙여넣기") { model.paste(at: index) }
+                                        if item.hasRichText {
+                                            Button("서식 없이 붙여넣기") { model.paste(at: index, plain: true) }
+                                        }
                                         Button("복사만 하기") { model.onCopyOnly(item) }
+                                        Button(model.markOrder(of: item.id) == nil ? "이어 붙일 항목으로 고르기" : "고르기 취소") { model.toggleMark(at: index) }
                                         Button(item.pinned ? "고정 해제" : "고정") { history.togglePin(item.id) }
                                         Divider()
                                         Button("삭제") { history.remove(item.id) }
@@ -280,13 +354,20 @@ struct ClipboardPopupView: View {
                 }
             }
             Divider()
-            HStack(spacing: 12) {
-                KeyHint(key: "↩", text: "붙여넣기")
-                KeyHint(key: "⌥↩", text: "복사만")
-                KeyHint(key: "⌘P", text: "고정")
-                KeyHint(key: "⌘⌫", text: "삭제")
+            HStack(spacing: 10) {
+                if model.marked.isEmpty {
+                    KeyHint(key: "↩", text: "붙여넣기")
+                    KeyHint(key: "⇧↩", text: "서식 없이")
+                    KeyHint(key: "⇥", text: "여러 개")
+                    KeyHint(key: "⌥↩", text: "복사만")
+                    KeyHint(key: "⌘P", text: "고정")
+                } else {
+                    KeyHint(key: "↩", text: "\(model.marked.count)개 이어 붙이기")
+                    KeyHint(key: "⇧↩", text: "서식 없이")
+                    KeyHint(key: "⇥", text: "고르기·빼기")
+                }
                 Spacer()
-                KeyHint(key: "esc", text: "닫기")
+                KeyHint(key: "esc", text: model.marked.isEmpty ? "닫기" : "고르기 취소")
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
@@ -318,6 +399,8 @@ struct ClipRow: View {
     let index: Int
     let selected: Bool
     let history: ClipboardHistory
+    /// 이어 붙일 순서 (고르지 않았으면 nil).
+    var markOrder: Int? = nil
 
     var body: some View {
         HStack(spacing: 10) {
@@ -338,6 +421,17 @@ struct ClipRow: View {
                 .foregroundStyle(selected ? Color.white.opacity(0.75) : Color.secondary)
             }
             Spacer(minLength: 4)
+            if item.hasRichText {
+                Image(systemName: "textformat").font(.system(size: 10.5))
+                    .foregroundStyle(selected ? Color.white.opacity(0.75) : Color.secondary)
+                    .help("서식째 기록됨 (⇧↩ 로 서식 없이 붙여넣기)")
+            }
+            if let markOrder {
+                Text("\(markOrder)").font(.system(size: 11, weight: .bold).monospacedDigit())
+                    .foregroundStyle(selected ? Color.accentColor : Color.white)
+                    .frame(width: 18, height: 18)
+                    .background(selected ? Color.white : Color.accentColor, in: Circle())
+            }
             if item.pinned {
                 Image(systemName: "pin.fill").font(.system(size: 11)).rotationEffect(.degrees(35))
                     .foregroundStyle(selected ? Color.white : Color.orange)

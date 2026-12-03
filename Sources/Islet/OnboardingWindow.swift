@@ -10,9 +10,10 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
     private let model: OnboardingModel
     private var observing = false
 
-    init(state: OnboardingState? = nil, clipboardRecording: OnboardingModel.Choice = .init(), openSettings: @escaping () -> Void) {
+    init(state: OnboardingState? = nil, clipboardRecording: OnboardingModel.Choice = .init(),
+         clipboardHotKey: OnboardingModel.HotKeyChoice = .init(), openSettings: @escaping () -> Void) {
         self.state = state ?? OnboardingState()
-        model = OnboardingModel(clipboardRecording: clipboardRecording)
+        model = OnboardingModel(clipboardRecording: clipboardRecording, clipboardHotKey: clipboardHotKey)
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: OnboardingView.size.width, height: OnboardingView.size.height),
             styleMask: [.titled, .closable, .fullSizeContentView],
@@ -72,7 +73,18 @@ final class OnboardingModel: ObservableObject {
         var set: (Bool) -> Void = { _ in }
     }
 
+    /// 안내에서 바꾸는 단축키 하나 (읽기·쓰기).
+    struct HotKeyChoice {
+        var get: () -> KeyCombo? = { nil }
+        var set: (KeyCombo?) -> Void = { _ in }
+    }
+
     @Published var flow = OnboardingFlow(featureCount: OnboardingContent.features.count)
+    /// 클립보드 기록 팝업 단축키 (여기서 바로 바꿀 수 있다).
+    @Published var clipboardHotKey: KeyCombo? {
+        didSet { if clipboardHotKey != oldValue { hotKeyChoice.set(clipboardHotKey) } }
+    }
+    private let hotKeyChoice: HotKeyChoice
     /// 클립보드 기록 (기본 꺼짐 — 여기서 직접 켠다).
     @Published var clipboardRecording: Bool {
         didSet { if clipboardRecording != oldValue { clipboardChoice.set(clipboardRecording) } }
@@ -81,14 +93,17 @@ final class OnboardingModel: ObservableObject {
     var onFinish: () -> Void = {}
     var onOpenSettings: () -> Void = {}
 
-    init(clipboardRecording: Choice = .init()) {
+    init(clipboardRecording: Choice = .init(), clipboardHotKey: HotKeyChoice = .init()) {
         clipboardChoice = clipboardRecording
+        hotKeyChoice = clipboardHotKey
         self.clipboardRecording = clipboardRecording.get()
+        self.clipboardHotKey = clipboardHotKey.get()
     }
 
     func restart() {
         flow = OnboardingFlow(featureCount: OnboardingContent.features.count)
         clipboardRecording = clipboardChoice.get()
+        clipboardHotKey = hotKeyChoice.get()
     }
 }
 
@@ -117,7 +132,7 @@ enum OnboardingContent {
                          ("trash", "앱과 남은 설정 파일까지 함께 삭제")]),
         Feature(symbol: "bolt.fill", tint: .orange, title: "손이 가는 작은 도구",
                 summary: "메뉴바 아이콘을 누르면 자주 쓰는 도구가 패널로 열립니다.",
-                points: [("doc.on.clipboard", "복사한 글·이미지·파일 기록 — ⇧⌘V 로 찾아 붙여넣기 (직접 켤 때만)"),
+                points: [("doc.on.clipboard", "복사한 글·이미지·파일 기록 — 단축키로 찾아 서식째 또는 글만 붙여넣기 (직접 켤 때만)"),
                          ("cup.and.saucer", "정한 시간 동안 잠자기 방지"),
                          ("keyboard", "키보드를 잠시 잠그고 닦는 키보드 청소"),
                          ("lock.shield", "모든 기록은 이 Mac 에만 저장")]),
@@ -299,15 +314,30 @@ struct OnboardingView: View {
                 SettingsIcon(symbol: "doc.on.clipboard", tint: .blue, size: 52)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("클립보드 기록을 켤까요?").font(.system(size: 22, weight: .bold))
-                    Text("켜 두면 복사한 글·이미지·파일을 기록해 두고 ⇧⌘V 로 다시 붙여넣을 수 있습니다.")
+                    Text("켜 두면 복사한 글·이미지·파일을 기록해 두고 단축키로 열어 다시 붙여넣을 수 있습니다.")
                         .font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Toggle(isOn: $model.clipboardRecording) {
-                Text("클립보드 기록 사용").font(.headline)
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle(isOn: $model.clipboardRecording) {
+                    Text("클립보드 기록 사용").font(.headline)
+                }
+                .toggleStyle(.switch)
+                if model.clipboardRecording {
+                    Divider()
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("기록 열기 단축키")
+                            Text("다른 앱이 쓰는 조합과 겹치면 그 앱의 동작이 막히므로 경고를 보여 줍니다.")
+                                .font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer()
+                        ShortcutRecorder(combo: model.clipboardHotKey, owner: "클립보드 기록") { model.clipboardHotKey = $0 }
+                    }
+                }
             }
-            .toggleStyle(.switch)
             .padding(14)
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 8) {

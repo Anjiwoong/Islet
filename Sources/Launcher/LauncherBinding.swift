@@ -26,4 +26,7 @@ public struct LauncherBinding: Codable, Identifiable, Hashable, Sendable {
     }
 
     public var appURL: URL { URL(fileURLWithPath: appPath) }
+
+    /// 단축키가 겹칠 때 보여 줄 이름.
+    public static func ownerName(_ appName: String) -> String { "앱 단축키: \(appName)" }
 }

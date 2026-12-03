@@ -55,7 +55,7 @@ private struct LauncherRow: View {
                 }
             }
             Spacer()
-            ShortcutRecorder(combo: binding.combo) { store.setCombo($0, for: binding.id) }
+            ShortcutRecorder(combo: binding.combo, owner: LauncherBinding.ownerName(binding.displayName)) { store.setCombo($0, for: binding.id) }
             Button(role: .destructive) {
                 store.remove(id: binding.id)
             } label: {
