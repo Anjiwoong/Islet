@@ -86,6 +86,7 @@ final class ClipboardMonitor {
     private let settings: ClipboardSettings
     private let pasteboard: NSPasteboard
     private var timer: Timer?
+    private var activityObserver: NSObjectProtocol?
     private var lastChangeCount: Int
     /// 이미지가 이보다 크면 기록하지 않는다.
     static let maximumImageBytes = 15 * 1024 * 1024
@@ -98,16 +99,31 @@ final class ClipboardMonitor {
     }
 
     func start() {
-        guard timer == nil else { return }
+        guard activityObserver == nil else { return }
         // 켜기 전에 복사해 둔 것은 기록하지 않는다.
         lastChangeCount = pasteboard.changeCount
+        // 잠자기·화면 꺼짐·화면 잠금 동안에는 확인을 멈추고, 돌아오면 바로 한 번 확인한 뒤 다시 돈다.
+        activityObserver = SystemActivity.shared.observe { [weak self] active in
+            if active { self?.poll(); self?.startTimer() } else { self?.stopTimer() }
+        }
+        if SystemActivity.shared.isActive { startTimer() }
+    }
+
+    func stop() {
+        if let activityObserver { NotificationCenter.default.removeObserver(activityObserver) }
+        activityObserver = nil
+        stopTimer()
+    }
+
+    private func startTimer() {
+        guard timer == nil else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }
         }
         timer?.tolerance = 0.2
     }
 
-    func stop() {
+    private func stopTimer() {
         timer?.invalidate()
         timer = nil
     }

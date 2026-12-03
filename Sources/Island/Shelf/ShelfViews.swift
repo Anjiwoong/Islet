@@ -257,6 +257,8 @@ final class FileDragHostView<Content: View>: NSView, NSDraggingSource {
 
 /// 아일랜드 창의 내용 뷰 (SwiftUI 를 감싼 컨테이너). 파일을 끌어 노치에 올리면 펼치고 드롭 영역을 보여 준다.
 final class IslandDropView: NSView {
+    /// 마우스가 아일랜드 창에 들어오거나 안에서 움직이거나 나갈 때 (전역 마우스 감시 대신 추적 영역).
+    var onMouseActivity: () -> Void = {}
     var onDragEntered: () -> Void = {}
     var onDragExited: () -> Void = {}
     var onDropFiles: ([URL]) -> Bool = { _ in false }
@@ -278,6 +280,17 @@ final class IslandDropView: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.filter { $0.owner === self }.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+                                       owner: self, userInfo: nil))
+    }
+
+    override func mouseEntered(with event: NSEvent) { onMouseActivity() }
+    override func mouseMoved(with event: NSEvent) { onMouseActivity() }
+    override func mouseExited(with event: NSEvent) { onMouseActivity() }
 
     static func fileURLs(from pasteboard: NSPasteboard) -> [URL] {
         (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []

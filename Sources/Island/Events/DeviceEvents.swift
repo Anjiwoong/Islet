@@ -152,7 +152,11 @@ final class VolumeMonitor {
     }
 }
 
-/// 내장 디스플레이 밝기. 변경 알림 공개 API 가 없어 비공개 DisplayServices 함수를 0.3초마다 읽는다.
+/// 내장 디스플레이 밝기. 변경 알림 공개 API 가 없어 비공개 DisplayServices 함수로 읽는다.
+///
+/// 쉬는 동안 자주 읽지 않도록: 밝기 키(시스템 정의 이벤트)를 누르면 그 뒤 잠깐만 0.1초마다 읽고,
+/// 그 밖에는 제어 센터 슬라이더 같은 변경을 잡기 위해 2초마다 한 번, 큰 변화(자동 밝기의 미세 조정이 아닌)만 본다.
+/// 잠자기·화면 꺼짐·화면 잠금 동안에는 읽지 않는다.
 @MainActor
 final class BrightnessMonitor {
     var onEvent: ((IsletEvent) -> Void)?
@@ -165,20 +169,75 @@ final class BrightnessMonitor {
 
     static var isAvailable: Bool { getBrightness != nil }
 
-    private var timer: Timer?
+    /// 키를 누른 뒤 빠르게 읽는 간격·시간.
+    static let burstInterval: TimeInterval = 0.1
+    static let burstDuration: TimeInterval = 1.5
+    /// 평소 확인 간격.
+    static let idleInterval: TimeInterval = 2
+
+    private var idleTimer: Timer?
+    private var burstTimer: Timer?
+    private var burstUntil: TimeInterval = 0
+    private var monitors: [Any] = []
+    private var activityObserver: NSObjectProtocol?
+    private var running = false
     private var last: Float?
 
     func start() {
-        guard timer == nil, Self.getBrightness != nil else { return }
+        guard !running, Self.getBrightness != nil else { return }
+        running = true
         last = read()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.poll() }
+        let handler: (NSEvent) -> Void = { [weak self] event in
+            guard BrightnessKey.isBrightnessKey(subtype: Int(event.subtype.rawValue), data1: event.data1) else { return }
+            MainActor.assumeIsolated { self?.keyPressed() }
         }
+        // 손쉬운 사용 권한이 없으면 전역 감시에 이벤트가 오지 않는다. 그때는 평소 확인만으로 동작한다.
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: .systemDefined, handler: handler) { monitors.append(m) }
+        if let m = NSEvent.addLocalMonitorForEvents(matching: .systemDefined, handler: { handler($0); return $0 }) { monitors.append(m) }
+        activityObserver = SystemActivity.shared.observe { [weak self] active in self?.activityChanged(active) }
+        activityChanged(SystemActivity.shared.isActive)
     }
 
     func stop() {
-        timer?.invalidate()
-        timer = nil
+        running = false
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors.removeAll()
+        if let activityObserver { NotificationCenter.default.removeObserver(activityObserver) }
+        activityObserver = nil
+        idleTimer?.invalidate(); idleTimer = nil
+        burstTimer?.invalidate(); burstTimer = nil
+    }
+
+    private func activityChanged(_ active: Bool) {
+        guard running else { return }
+        if active {
+            // 잠긴 동안 바뀐 밝기는 알리지 않는다.
+            last = read()
+            guard idleTimer == nil else { return }
+            idleTimer = Timer.scheduledTimer(withTimeInterval: Self.idleInterval, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.poll(threshold: BrightnessKey.idleThreshold) }
+            }
+            idleTimer?.tolerance = 0.5
+        } else {
+            idleTimer?.invalidate(); idleTimer = nil
+            burstTimer?.invalidate(); burstTimer = nil
+        }
+    }
+
+    private func keyPressed() {
+        guard running, SystemActivity.shared.isActive else { return }
+        burstUntil = ProcessInfo.processInfo.systemUptime + Self.burstDuration
+        guard burstTimer == nil else { return }
+        burstTimer = Timer.scheduledTimer(withTimeInterval: Self.burstInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.poll(threshold: BrightnessKey.keyThreshold)
+                if ProcessInfo.processInfo.systemUptime > self.burstUntil {
+                    self.burstTimer?.invalidate(); self.burstTimer = nil
+                }
+            }
+        }
+        poll(threshold: BrightnessKey.keyThreshold)
     }
 
     private func builtInDisplay() -> CGDirectDisplayID? {
@@ -194,11 +253,32 @@ final class BrightnessMonitor {
         return fn(display, &value) == 0 ? value : nil
     }
 
-    private func poll() {
+    private func poll(threshold: Float) {
         guard let value = read() else { return }
         defer { last = value }
-        guard let last, abs(value - last) > 0.004 else { return }
+        // 자동 밝기처럼 천천히 바뀌는 것은 매번 기준값을 옮겨 쌓이지 않게 한다.
+        guard let last, abs(value - last) > threshold else { return }
         onEvent?(IsletEvent(kind: .brightness, symbol: value < 0.5 ? "sun.min.fill" : "sun.max.fill",
                             title: "밝기 \(Int((value * 100).rounded()))%", progress: Double(value)))
+    }
+}
+
+/// 밝기 키 판별과 문턱값 (순수 — 테스트 대상).
+enum BrightnessKey {
+    /// NX_SUBTYPE_AUX_CONTROL_BUTTONS
+    static let auxControlSubtype = 8
+    /// NX_KEYTYPE_BRIGHTNESS_UP / DOWN
+    static let brightnessUp = 2
+    static let brightnessDown = 3
+    /// 키를 누른 뒤: 한 단계(1/16)보다 훨씬 작은 변화도 보여 준다.
+    static let keyThreshold: Float = 0.004
+    /// 평소: 자동 밝기의 미세 조정은 무시하고 슬라이더처럼 큰 변화만.
+    static let idleThreshold: Float = 0.04
+
+    static func isBrightnessKey(subtype: Int, data1: Int) -> Bool {
+        guard subtype == auxControlSubtype else { return false }
+        let key = (data1 & 0xFFFF_0000) >> 16
+        let isDown = (data1 & 0xFF00) >> 8 == 0x0A
+        return isDown && (key == brightnessUp || key == brightnessDown)
     }
 }

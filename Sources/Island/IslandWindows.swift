@@ -61,6 +61,8 @@ final class IslandWindowController {
     var onOpenApp: ((String) -> Void)?
     /// 노치에 파일을 놓았을 때 (관리자가 보관함에 넣는다). 넣은 개수.
     var onDropFiles: (([URL]) -> Int)?
+    /// 마우스가 이 창에 들어오거나 움직이거나 나갔을 때 (관리자가 올림 펼치기를 판단).
+    var onMouseActivity: (() -> Void)?
     private var hiddenForFullscreen = false
     private let hostingView: IslandDropView
     /// 파일을 끌어 와 펼친 경우 (끌기를 거두면 다시 접는다).
@@ -88,6 +90,7 @@ final class IslandWindowController {
         hostingView.onDragEntered = { [weak self] in self?.dragEntered() }
         hostingView.onDragExited = { [weak self] in self?.dragExited() }
         hostingView.onDropFiles = { [weak self] urls in self?.dropFiles(urls) ?? false }
+        hostingView.onMouseActivity = { [weak self] in self?.onMouseActivity?() }
         layout()
     }
 
@@ -248,6 +251,10 @@ final class IslandWindowController {
 }
 
 /// 모든 화면의 아일랜드를 관리: 화면 구성 변경, 마우스 올림, 전체화면 숨김, 이벤트 표시.
+///
+/// 쉬는 동안 도는 일을 줄이기 위해: 마우스 올림은 전역 감시 대신 아일랜드 창의 추적 영역으로 알고
+/// (올려 둔 동안만 0.1초마다 위치 확인), 전체 화면 여부는 Space 변경·앱 전환 때 확인하고 그 밖에는 10초마다 한 번,
+/// 잠자기·화면 꺼짐·화면 잠금 동안에는 확인하지 않는다.
 @MainActor
 final class IslandManager {
     let settings: IslandSettings
@@ -256,6 +263,9 @@ final class IslandManager {
     private var monitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
     private var fullscreenTimer: Timer?
+    private var hoverTimer: Timer?
+    private var activityObserver: NSObjectProtocol?
+    static let fullscreenCheckInterval: TimeInterval = 10
     private var notificationWork: DispatchWorkItem?
     private var hoverWork: [String: DispatchWorkItem] = [:]
     private var currentEvent: IsletEvent?
@@ -301,26 +311,52 @@ final class IslandManager {
         let ws = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
             observers.append(ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.updateFullscreen() }
+                MainActor.assumeIsolated { self?.fullscreenMayHaveChanged() }
             })
         }
-        fullscreenTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.updateFullscreen() }
-        }
+        activityObserver = SystemActivity.shared.observe { [weak self] active in self?.activityChanged(active) }
+        activityChanged(SystemActivity.shared.isActive)
+        // 클릭만 전역으로 본다 (바깥을 누르면 고정 펼침 닫기). 마우스 움직임은 창의 추적 영역으로.
         let handler: (NSEvent) -> Void = { [weak self] event in
-            MainActor.assumeIsolated { self?.mouseEvent(event) }
+            MainActor.assumeIsolated { self?.mouseDown() }
         }
-        if let m = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown], handler: handler) { monitors.append(m) }
-        if let m = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown], handler: { handler($0); return $0 }) { monitors.append(m) }
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown], handler: handler) { monitors.append(m) }
+        if let m = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown], handler: { handler($0); return $0 }) { monitors.append(m) }
     }
 
     func stop() {
         monitors.forEach(NSEvent.removeMonitor); monitors.removeAll()
         observers.forEach { NotificationCenter.default.removeObserver($0); NSWorkspace.shared.notificationCenter.removeObserver($0) }
         observers.removeAll()
+        if let activityObserver { NotificationCenter.default.removeObserver(activityObserver) }
+        activityObserver = nil
         fullscreenTimer?.invalidate(); fullscreenTimer = nil
+        stopHoverTimer()
         controllers.values.forEach { $0.close() }
         controllers.removeAll()
+    }
+
+    /// 잠자기·화면 잠금 동안에는 전체 화면 확인을 멈추고, 돌아오면 바로 한 번 확인한 뒤 다시 돈다.
+    private func activityChanged(_ active: Bool) {
+        if active {
+            updateFullscreen()
+            guard fullscreenTimer == nil else { return }
+            fullscreenTimer = Timer.scheduledTimer(withTimeInterval: Self.fullscreenCheckInterval, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateFullscreen() }
+            }
+            fullscreenTimer?.tolerance = 2
+        } else {
+            fullscreenTimer?.invalidate(); fullscreenTimer = nil
+            stopHoverTimer()
+        }
+    }
+
+    /// Space 변경·앱 전환: 바로 한 번, 전체 화면 전환 애니메이션이 끝날 즈음 한 번 더 확인.
+    private func fullscreenMayHaveChanged() {
+        updateFullscreen()
+        for delay in [0.6, 1.5] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.updateFullscreen() }
+        }
     }
 
     /// 설정·화면 구성이 바뀌면 창을 다시 맞춘다.
@@ -345,6 +381,7 @@ final class IslandManager {
                                                         screenshots: screenshots)
                 controller.onOpenApp = { [weak self] bid in self?.openApp(bid) }
                 controller.onDropFiles = { [weak self] urls in self?.store(urls) ?? 0 }
+                controller.onMouseActivity = { [weak self] in self?.updateHover() }
                 controllers[screen.id] = controller
             }
             controllers[screen.id]?.model.showMusic = settings.values.showMusic
@@ -421,28 +458,49 @@ final class IslandManager {
         }
     }
 
-    private func mouseEvent(_ event: NSEvent) {
+    /// 바깥을 클릭하면 고정 펼침을 닫는다.
+    private func mouseDown() {
         let point = NSEvent.mouseLocation
         for controller in controllers.values where !controller.eventsOnly {
             let inside = controller.shapeFrame.insetBy(dx: -4, dy: -4).contains(point)
-            switch event.type {
-            case .leftMouseDown:
-                // 바깥을 클릭하면 고정 펼침을 닫는다.
-                if !inside && controller.isExpanded { controller.setExpanded(false) }
-            case .mouseMoved:
-                guard settings.values.expandOnHover else { continue }
-                let id = controller.screenID
-                if inside && !controller.isExpanded {
-                    scheduleHover(id) { controller.setExpanded(true) }
-                } else if !inside && controller.isExpanded && !controller.isPinned {
-                    scheduleHover(id) { controller.setExpanded(false) }
-                } else {
-                    hoverWork.removeValue(forKey: id)?.cancel()
-                }
-            default:
-                break
+            if !inside && controller.isExpanded { controller.setExpanded(false) }
+        }
+        updateHover()
+    }
+
+    /// 마우스 위치로 올림 펼치기·접기를 정한다. 아일랜드에 올려 두었거나 올림으로 펼친 동안만 0.1초마다 다시 본다.
+    private func updateHover() {
+        let point = NSEvent.mouseLocation
+        var states: [IslandHover.State] = []
+        for controller in controllers.values where !controller.eventsOnly {
+            let state = IslandHover.State(inside: controller.shapeFrame.insetBy(dx: -4, dy: -4).contains(point),
+                                          isExpanded: controller.isExpanded, isPinned: controller.isPinned)
+            states.append(state)
+            guard settings.values.expandOnHover else { continue }
+            let id = controller.screenID
+            switch IslandHover.action(for: state) {
+            case .expand: scheduleHover(id) { controller.setExpanded(true) }
+            case .collapse: scheduleHover(id) { controller.setExpanded(false) }
+            case .none: hoverWork.removeValue(forKey: id)?.cancel()
             }
         }
+        if settings.values.expandOnHover && IslandHover.needsTracking(states, pendingWork: !hoverWork.isEmpty) {
+            startHoverTimer()
+        } else {
+            stopHoverTimer()
+        }
+    }
+
+    private func startHoverTimer() {
+        guard hoverTimer == nil else { return }
+        hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateHover() }
+        }
+    }
+
+    private func stopHoverTimer() {
+        hoverTimer?.invalidate()
+        hoverTimer = nil
     }
 
     private func scheduleHover(_ id: String, _ action: @escaping () -> Void) {
@@ -450,6 +508,7 @@ final class IslandManager {
         let work = DispatchWorkItem { [weak self] in
             self?.hoverWork[id] = nil
             action()
+            self?.updateHover()
         }
         hoverWork[id] = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: work)
@@ -496,5 +555,28 @@ enum SystemBannerPolicy {
 
     static func shouldHide(showAppNotifications: Bool, hideSystemBanners: Bool, shownByIsland: Bool) -> Bool {
         showAppNotifications && hideSystemBanners && shownByIsland
+    }
+}
+
+/// 마우스 올림 판단 (순수 로직 — 테스트 대상).
+enum IslandHover {
+    struct State: Equatable {
+        var inside: Bool
+        var isExpanded: Bool
+        var isPinned: Bool
+    }
+
+    enum Action: Equatable { case expand, collapse, none }
+
+    static func action(for state: State) -> Action {
+        if state.inside && !state.isExpanded { return .expand }
+        if !state.inside && state.isExpanded && !state.isPinned { return .collapse }
+        return .none
+    }
+
+    /// 위치를 계속 봐야 하는지: 올려 둔 채 아직 안 펼쳤거나, 올림으로 펼친 상태이거나, 예약된 펼침·접힘이 있을 때.
+    /// 아무 일도 없으면 타이머를 끄고 창의 추적 영역 이벤트만 기다린다.
+    static func needsTracking(_ states: [State], pendingWork: Bool) -> Bool {
+        pendingWork || states.contains { ($0.inside && !$0.isExpanded) || ($0.isExpanded && !$0.isPinned) }
     }
 }

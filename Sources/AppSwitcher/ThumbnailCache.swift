@@ -50,8 +50,8 @@ struct ThumbnailStore {
 /// 창 썸네일을 백그라운드에서 미리 찍어 두는 캐시.
 ///
 /// - 앱 전환 때: 방금 떠난 앱의 창을 찍는다 (마지막 모습이 가장 최신).
-/// - 4초마다: 맨 앞 앱의 화면에 보이는 창을 갱신.
 /// - 스위처를 열 때: 캐시를 바로 쓰고, 없거나 오래된 창만 한 번에 모아 찍어 `onBatch` 로 한꺼번에 돌려준다.
+/// 주기적으로 찍지 않는다 (쉬는 동안의 전력 소모와 화면 기록 표시를 줄이기 위해).
 /// 화면 기록 권한이 없으면 아무것도 하지 않는다 (권한 요청 창이 뜨지 않도록 미리 확인).
 @MainActor
 final class ThumbnailCache {
@@ -62,7 +62,6 @@ final class ThumbnailCache {
 
     private(set) var store = ThumbnailStore()
     private var observers: [NSObjectProtocol] = []
-    private var timer: Timer?
     private var lastFrontPID: pid_t?
     private var inFlight: Set<CGWindowID> = []
     var isEnabled = true
@@ -77,9 +76,6 @@ final class ThumbnailCache {
             let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
             MainActor.assumeIsolated { self?.appActivated(pid: pid) }
         })
-        timer = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refreshFrontmost() }
-        }
         // 처음 한 번: 지금 보이는 창 전부.
         Task { await self.captureOnScreen(pids: nil) }
     }
@@ -87,8 +83,6 @@ final class ThumbnailCache {
     func stop() {
         observers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
         observers.removeAll()
-        timer?.invalidate()
-        timer = nil
     }
 
     func cached(for ids: [CGWindowID]) -> [CGWindowID: NSImage] { store.images(for: ids) }
@@ -109,11 +103,6 @@ final class ThumbnailCache {
         lastFrontPID = pid
         guard let previous, previous != pid else { return }
         Task { await captureOnScreen(pids: [previous]) }
-    }
-
-    private func refreshFrontmost() {
-        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
-        Task { await captureOnScreen(pids: [pid]) }
     }
 
     /// 화면에 보이는 일반 창(레이어 0)을 찍는다. `pids` 가 nil 이면 모든 앱.

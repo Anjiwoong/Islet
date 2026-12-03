@@ -431,3 +431,50 @@ final class SystemBannerPolicyTests: XCTestCase {
         XCTAssertFalse(SystemBannerPolicy.shouldHide(showAppNotifications: false, hideSystemBanners: true, shownByIsland: true))
     }
 }
+
+final class IdlePollingTests: XCTestCase {
+    typealias H = IslandHover.State
+
+    func testHoverActions() {
+        XCTAssertEqual(IslandHover.action(for: H(inside: true, isExpanded: false, isPinned: false)), .expand)
+        XCTAssertEqual(IslandHover.action(for: H(inside: false, isExpanded: true, isPinned: false)), .collapse)
+        XCTAssertEqual(IslandHover.action(for: H(inside: false, isExpanded: true, isPinned: true)), .none)
+        XCTAssertEqual(IslandHover.action(for: H(inside: false, isExpanded: false, isPinned: false)), .none)
+    }
+
+    func testHoverTrackingStopsWhenNothingIsHappening() {
+        let idle = H(inside: false, isExpanded: false, isPinned: false)
+        XCTAssertFalse(IslandHover.needsTracking([idle, idle], pendingWork: false))
+        XCTAssertTrue(IslandHover.needsTracking([idle], pendingWork: true))
+        XCTAssertTrue(IslandHover.needsTracking([idle, H(inside: true, isExpanded: false, isPinned: false)], pendingWork: false))
+        XCTAssertTrue(IslandHover.needsTracking([H(inside: false, isExpanded: true, isPinned: false)], pendingWork: false))
+        // 눌러서 고정한 펼침은 마우스를 따라가지 않는다.
+        XCTAssertFalse(IslandHover.needsTracking([H(inside: false, isExpanded: true, isPinned: true)], pendingWork: false))
+    }
+
+    func testBrightnessKeyDetection() {
+        let up = (BrightnessKey.brightnessUp << 16) | (0x0A << 8)
+        let downKeyUp = (BrightnessKey.brightnessDown << 16) | (0x0B << 8)
+        let volumeUp = (0 << 16) | (0x0A << 8)
+        XCTAssertTrue(BrightnessKey.isBrightnessKey(subtype: 8, data1: up))
+        XCTAssertTrue(BrightnessKey.isBrightnessKey(subtype: 8, data1: (BrightnessKey.brightnessDown << 16) | (0x0A << 8)))
+        XCTAssertFalse(BrightnessKey.isBrightnessKey(subtype: 8, data1: downKeyUp)) // 뗄 때는 무시
+        XCTAssertFalse(BrightnessKey.isBrightnessKey(subtype: 8, data1: volumeUp))
+        XCTAssertFalse(BrightnessKey.isBrightnessKey(subtype: 7, data1: up))
+        // 평소 확인은 자동 밝기의 미세 조정(예전 문턱 0.004)을 무시할 만큼 크다.
+        XCTAssertGreaterThan(BrightnessKey.idleThreshold, 0.03)
+        XCTAssertLessThan(BrightnessKey.idleThreshold, 1.0 / 16) // 밝기 키 한 단계는 잡는다
+    }
+
+    func testSystemActivityState() {
+        var s = SystemActivityState()
+        XCTAssertTrue(s.isActive)
+        s.apply(.screensDidSleep); XCTAssertFalse(s.isActive)
+        s.apply(.locked); s.apply(.screensDidWake); XCTAssertFalse(s.isActive) // 화면은 켰지만 아직 잠김
+        s.apply(.unlocked); XCTAssertTrue(s.isActive)
+        s.apply(.willSleep); s.apply(.screensDidSleep); XCTAssertFalse(s.isActive)
+        s.apply(.didWake); XCTAssertTrue(s.isActive)
+        s.apply(.sessionResigned); XCTAssertFalse(s.isActive)
+        s.apply(.sessionBecameActive); XCTAssertTrue(s.isActive)
+    }
+}
