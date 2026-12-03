@@ -49,8 +49,12 @@ enum CoreAudioHelper {
         }
     }
 
+    /// 소리가 나가는 기본 출력 장치를 고르는 속성. '시스템 효과음 출력'(DefaultSystemOutputDevice)이 아니라
+    /// 앱 소리가 나가는 기본 출력 장치를 써야, 효과음 출력을 따로 지정한 사람도 원래 장치로 나온다.
+    static let defaultOutputSelector = kAudioHardwarePropertyDefaultOutputDevice
+
     static func defaultOutputDevice() -> AudioDeviceID {
-        property(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultSystemOutputDevice, default: AudioDeviceID(0))
+        property(AudioObjectID(kAudioObjectSystemObject), defaultOutputSelector, default: AudioDeviceID(0))
     }
 
     static func deviceUID(_ device: AudioDeviceID) -> String? { string(device, kAudioDevicePropertyDeviceUID) }
@@ -66,6 +70,8 @@ final class AudioProcessTap: @unchecked Sendable {
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
     private var procID: AudioDeviceIOProcID?
+    /// 통합 장치를 만들 때 묶은 출력 장치 (기본 출력 장치가 바뀌면 탭을 다시 만든다).
+    private(set) var outputDevice = AudioDeviceID(kAudioObjectUnknown)
     /// IOProc(실시간 스레드)이 읽는 값. Float 하나라 잠금 없이 써도 찢어지지 않는다.
     private let gain = UnsafeMutablePointer<Float>.allocate(capacity: 1)
     /// 탭이 실제로 소리를 받았는지 (권한이 없으면 0 만 들어온다).
@@ -120,6 +126,7 @@ final class AudioProcessTap: @unchecked Sendable {
 
         let output = CoreAudioHelper.defaultOutputDevice()
         guard output != kAudioObjectUnknown, let outputUID = CoreAudioHelper.deviceUID(output) else { stop(); throw TapError.noOutputDevice }
+        outputDevice = output
         let tapUID = description.uuid.uuidString
         let aggregate: [String: Any] = [
             kAudioAggregateDeviceNameKey: "Islet 앱별 볼륨",

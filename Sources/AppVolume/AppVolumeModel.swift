@@ -7,6 +7,8 @@ import SwiftUI
 ///
 /// 목록은 보는 화면이 열려 있을 때만 1초마다 새로 읽고, 볼륨을 바꾼 앱이 있을 때만 2초마다 새 오디오 프로세스에
 /// 탭을 다시 맞춘다. 모두 100%·음소거 해제로 돌리면 탭을 모두 없애 원래 소리 경로로 돌아간다.
+/// 탭은 만들 때의 기본 출력 장치로 묶이므로, 기본 출력 장치가 바뀌거나(이어폰 연결 등) 잠자기에서 깨면
+/// 살아 있는 탭을 모두 새 장치로 다시 만든다.
 /// 설정은 이번 실행 동안만 유지한다 (다시 시작하면 모두 100%).
 @MainActor
 public final class AppVolumeModel: ObservableObject {
@@ -31,6 +33,10 @@ public final class AppVolumeModel: ObservableObject {
     private var listTimer: Timer?
     private var tapTimer: Timer?
     private var tapStarted: [String: Date] = [:]
+    private var deviceListener: AudioObjectPropertyListenerBlock?
+    private var wakeObserver: NSObjectProtocol?
+    private static var defaultOutputAddress = AudioObjectPropertyAddress(
+        mSelector: CoreAudioHelper.defaultOutputSelector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
 
     public init() {}
 
@@ -121,15 +127,70 @@ public final class AppVolumeModel: ObservableObject {
     private func updateTapTimer() {
         if taps.isEmpty && volumes.allSatisfy({ abs($0.value - 1) < 0.005 }) && muted.isEmpty {
             tapTimer?.invalidate(); tapTimer = nil
+            stopWatchingOutput()
         } else if tapTimer == nil {
             tapTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.maintainTaps() }
             }
+            startWatchingOutput()
         }
+    }
+
+    // MARK: 출력 장치 변경 · 잠자기
+
+    /// 탭이 있는 동안만: 기본 출력 장치 변경과 잠자기에서 깨어남을 듣는다.
+    private func startWatchingOutput() {
+        if deviceListener == nil {
+            let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.rebuildTaps(reason: "기본 출력 장치 변경") }
+            }
+            if AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &Self.defaultOutputAddress, .main, listener) == noErr {
+                deviceListener = listener
+            }
+        }
+        if wakeObserver == nil {
+            wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.rebuildTaps(reason: "잠자기에서 깨어남") }
+            }
+        }
+    }
+
+    private func stopWatchingOutput() {
+        if let deviceListener {
+            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &Self.defaultOutputAddress, .main, deviceListener)
+        }
+        deviceListener = nil
+        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+        wakeObserver = nil
+    }
+
+    /// 살아 있는 탭을 모두 없애고 지금 기본 출력 장치로 다시 만든다.
+    private func rebuildTaps(reason: String) {
+        guard !taps.isEmpty else { return }
+        IsletLog.appVolume.info("\(reason, privacy: .public): 탭 \(self.taps.count)개 다시 만듦")
+        let ids = Array(taps.keys)
+        for id in ids {
+            taps.removeValue(forKey: id)?.stop()
+            tapStarted[id] = nil
+        }
+        silentTaps.removeAll()
+        if listTimer == nil { refresh() }
+        ids.forEach(apply)
+    }
+
+    /// 탭이 묶인 출력 장치가 지금 기본 출력 장치와 다르면 다시 만들어야 한다 (순수 — 테스트 대상).
+    nonisolated static func needsRebuild(tapDevices: [AudioDeviceID], currentDefault: AudioDeviceID) -> Bool {
+        currentDefault != kAudioObjectUnknown && tapDevices.contains { $0 != currentDefault }
     }
 
     /// 볼륨을 바꾼 앱의 오디오 프로세스가 바뀌었으면(새 탭·도우미 프로세스) 탭을 다시 맞춘다.
     private func maintainTaps() {
+        // 장치 변경 알림을 놓쳤어도(예: 깨어난 직후 장치가 늦게 바뀜) 여기서 한 번 더 확인한다.
+        if Self.needsRebuild(tapDevices: taps.values.map(\.outputDevice), currentDefault: CoreAudioHelper.defaultOutputDevice()) {
+            rebuildTaps(reason: "출력 장치가 탭과 다름")
+            return
+        }
         if listTimer == nil { refresh() }
         for id in Set(volumes.keys).union(muted) { apply(id) }
         // 3초 넘게 소리가 전혀 안 들어온 탭: 권한이 없거나 그 앱이 조용하다.
