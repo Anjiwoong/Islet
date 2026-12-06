@@ -75,8 +75,8 @@ final class ScreenshotTests: XCTestCase {
         let event = IsletEvent(kind: .screenshot, symbol: "camera", title: "스크린샷", detail: "눌러서 보기", imagePath: "/tmp/x.png")
         XCTAssertEqual(IslandNotice.iconWidth(for: event, size: 22), 35)
         XCTAssertEqual(IslandNotice.iconWidth(for: IsletEvent(kind: .general, symbol: "a", title: "b"), size: 22), 22)
-        guard case .notification(let l1, _) = IslandNotice.mode(for: event, collapsedHeight: 32),
-              case .notification(let l2, _) = IslandNotice.mode(for: IsletEvent(kind: .general, symbol: "a", title: "스크린샷", detail: "x"), collapsedHeight: 32)
+        guard case .notification(let l1, _) = IslandNotice.wingMode(for: event, collapsedHeight: 32),
+              case .notification(let l2, _) = IslandNotice.wingMode(for: IsletEvent(kind: .general, symbol: "a", title: "스크린샷", detail: "x"), collapsedHeight: 32)
         else { return XCTFail() }
         XCTAssertGreaterThan(l1, l2)
     }

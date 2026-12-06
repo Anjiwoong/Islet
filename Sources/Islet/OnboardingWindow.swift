@@ -122,7 +122,7 @@ enum OnboardingContent {
                 summary: "화면 위 노치 자리에 작은 섬이 생깁니다. 마우스를 올리면 펼쳐지고, 평소엔 노치처럼 조용히 있습니다.",
                 points: [("music.note", "지금 재생 중인 음악을 보고 바로 제어"),
                          ("speaker.wave.2.fill", "볼륨·밝기·충전·입력기 변화를 노치 양옆에 잠깐 표시"),
-                         ("app.badge", "다른 앱 알림을 노치에서 한 줄로"),
+                         ("app.badge", "다른 앱 알림을 노치 아래 카드로"),
                          ("tray.full", "파일을 노치로 끌어 와 잠깐 보관하고, 필요할 때 끌어내기")]),
         Feature(symbol: "rectangle.split.2x1", tint: .green, title: "창과 앱을 키보드로",
                 summary: "자주 하는 창 정리와 앱 전환을 단축키 하나로 끝냅니다.",

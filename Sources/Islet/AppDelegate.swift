@@ -270,6 +270,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for (name, event) in events {
             Snapshot.render(island.snapshotView(tab: .music, event: event), size: CGSize(width: 1100, height: 240), name: name, to: dir, titled: false)
         }
+        // 다른 앱 알림: 짧은 알림 · 긴 제목·본문 · 보낸 사람 사진 · 여러 개가 연달아 온 경우.
+        let photo = "/Library/User Pictures/Animals/Parrot.heic"
+        let notices: [(String, IsletEvent)] = [
+            ("short", IsletEvent(kind: .appNotification, symbol: "app.badge.fill", title: "김민지", detail: "응 좋아!",
+                                 appBundleIdentifier: "com.apple.MobileSMS")),
+            ("long", IsletEvent(kind: .appNotification, symbol: "app.badge.fill", title: "박서준 — 2분기 디자인 시스템 개편 일정과 시안 검토 요청",
+                                detail: "안녕하세요, 지난주 회의에서 이야기한 대로 시안 2-A 와 2-B 를 정리해 공유드립니다. 색상 토큰과 간격 규칙이 바뀌었으니 목요일 오후 3시 회의 전까지 검토해 주시고, 의견은 문서에 댓글로 남겨 주세요. 감사합니다!",
+                                appBundleIdentifier: "com.apple.mail")),
+            ("image", IsletEvent(kind: .appNotification, symbol: "app.badge.fill", title: "이도윤", detail: "사진을 보냈습니다. 어제 찍은 거!",
+                                 appBundleIdentifier: "com.apple.MobileSMS", imagePath: photo)),
+        ]
+        let noticeSize = CGSize(width: 1100, height: 300)
+        for (name, event) in notices {
+            Snapshot.render(island.snapshotNoticeView(event: event), size: noticeSize, name: "island-notice-\(name)", to: dir, titled: false)
+        }
+        Snapshot.render(island.snapshotNoticeView(event: notices[0].1, stacked: 2), size: noticeSize, name: "island-notice-stack", to: dir, titled: false)
+        Snapshot.render(island.snapshotNoticeView(event: notices[1].1, hovering: true), size: noticeSize, name: "island-notice-hover", to: dir, titled: false)
+        Snapshot.render(island.snapshotNoticeView(event: notices[2].1, notch: false), size: noticeSize, name: "island-notice-nonotch", to: dir, titled: false)
         Snapshot.render(island.snapshotView(tab: nil, inbox: demoInbox), size: CGSize(width: 700, height: 240), name: "island-unread", to: dir, titled: false)
         Snapshot.render(island.snapshotView(tab: .alerts, inbox: demoInbox), size: CGSize(width: 700, height: 240), name: "island-alerts", to: dir, titled: false)
         // 둘레 화면 버튼 시안: 아래 둘레 · 양옆 둘레 (실제 설정은 건드리지 않도록 임시 구성으로).

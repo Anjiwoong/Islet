@@ -12,10 +12,18 @@ enum Snapshot {
         return URL(fileURLWithPath: args[i + 1])
     }
 
+    /// `--snapshot-only <접두어>`: 이름이 이 접두어로 시작하는 화면만 그린다 (예: `island-notice`).
+    static var onlyPrefix: String? {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--snapshot-only"), i + 1 < args.count else { return nil }
+        return args[i + 1]
+    }
+
     /// 창 하나를 실제로 띄우지 않고(화면 밖) 그려 PNG 로 저장한다.
     /// 실제 창(제목 막대·재질 포함)을 화면 밖에 띄워 창 서버가 합성한 그대로 캡처한다 (screencapture -l).
     /// `titled` 가 false 면 테두리 없는 투명 창 (메뉴바 패널·아일랜드용).
     static func render(_ view: some View, size: CGSize, name: String, to dir: URL, titled: Bool = true) {
+        if let onlyPrefix, !name.hasPrefix(onlyPrefix) { return }
         for (suffix, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             // 테두리 없는 창은 화면 밖에서 캡처되지 않아, 제목 막대를 숨긴 투명한 일반 창을 쓴다.
             let style: NSWindow.StyleMask = titled ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView] : [.titled, .fullSizeContentView]

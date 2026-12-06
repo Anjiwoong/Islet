@@ -24,10 +24,20 @@ public struct IslandGeometry: Equatable, Sendable {
         /// 이벤트·알림: 높이는 접힌 상태 그대로, 노치 왼쪽으로 `left`, 오른쪽으로 `right` 만큼 넓어진다
         /// (각자 내용 크기대로 — 비대칭).
         case notification(left: CGFloat, right: CGFloat)
+        /// 다른 앱 알림 카드: 노치(윗줄)에서 아래로 펼쳐지는 넓은 카드. 폭은 화면에 맞춰 정하고(`noticeCardWidth`), 높이는 내용대로.
+        case card(height: CGFloat)
         case expanded
 
+        /// 잠깐 보이는 이벤트 표시(날개 또는 알림 카드)인지.
         public var isNotification: Bool {
-            if case .notification = self { return true }
+            switch self {
+            case .notification, .card: true
+            default: false
+            }
+        }
+
+        public var isCard: Bool {
+            if case .card = self { return true }
             return false
         }
     }
@@ -90,6 +100,19 @@ public struct IslandGeometry: Equatable, Sendable {
         }
     }
 
+    /// 알림 카드 폭 범위와 화면 폭에 대한 비율. 노치 양옆에 앱 이름·시간이 들어갈 자리는 늘 남긴다.
+    public static let noticeCardWidthRange: ClosedRange<CGFloat> = 380...520
+    public static let noticeCardScreenFraction: CGFloat = 0.3
+    /// 알림 카드가 화면 가장자리와 띄울 최소 간격.
+    public static let noticeCardScreenMargin: CGFloat = 16
+
+    /// 알림 카드 폭: 화면 폭의 30% 를 380~520pt 로 자르고, 노치 양옆에 140pt 씩은 남기며, 좁은 화면에서는 화면 안에 들어가게.
+    public var noticeCardWidth: CGFloat {
+        let base = Self.clamp((screenFrame.width * Self.noticeCardScreenFraction).rounded(), Self.noticeCardWidthRange)
+        let aroundNotch = attachedToTop ? (notch?.width ?? Self.virtualNotchWidth) + 280 : 0
+        return min(max(base, aroundNotch), screenFrame.width - Self.noticeCardScreenMargin * 2).rounded()
+    }
+
     /// 노치 없는 화면에 그리는 "가상 노치"의 너비 (MacBook 노치와 비슷하게).
     public static let virtualNotchWidth: CGFloat = 190
     /// 노치 아래 모서리 바깥으로 살짝 퍼지는 곡선(진짜 노치의 위쪽 모서리 모양) 폭.
@@ -121,6 +144,8 @@ public struct IslandGeometry: Equatable, Sendable {
             }
             // 메뉴바 아래 알약: 가운데 노치 자리가 없으니 두 날개만.
             return CGSize(width: lw + rw, height: collapsedHeight)
+        case .card(let height):
+            return CGSize(width: noticeCardWidth, height: max(height, collapsedHeight))
         case .expanded:
             // 윗줄(접힌 높이) + 본문. 노치 화면에선 윗줄이 노치 양옆 날개가 된다.
             return CGSize(width: Self.expandedSize.width, height: Self.expandedSize.height + collapsedHeight)

@@ -25,7 +25,7 @@ public final class IslandFeature: IsletFeature {
     private let mirror = NotificationMirror()
     /// 앱 번들 ID → 그 앱의 마지막 배너 ID (누르면 그 배너를 열기).
     private var lastBanner: [String: String] = [:]
-    /// 아일랜드가 날개로 실제로 보여 준 배너 ID (이것만 시스템 배너를 숨긴다).
+    /// 아일랜드가 알림 카드로 실제로 보여 준 배너 ID (이것만 시스템 배너를 숨긴다).
     private var shownBannerIDs: [String: Date] = [:]
     private var installedApps: [InstalledApp] = []
     private var appsObservation: AppCatalogObservation?
@@ -186,7 +186,7 @@ public final class IslandFeature: IsletFeature {
                                           title: banner.title, subtitle: banner.subtitle, body: banner.body, bannerID: banner.id)
         inbox.add(item)
         if let bid = app?.bundleIdentifier { lastBanner[bid] = banner.id }
-        // 전체 화면·펼친 상태·아일랜드 창 없음이면 날개가 뜨지 않으므로 시스템 배너를 그대로 둔다.
+        // 전체 화면·펼친 상태·아일랜드 창 없음이면 알림 카드가 뜨지 않으므로 시스템 배너를 그대로 둔다.
         let now = Date()
         shownBannerIDs = shownBannerIDs.filter { now.timeIntervalSince($0.value) < 15 * 60 }
         if manager.canShowNow(.appNotification) { shownBannerIDs[banner.id] = now }
@@ -269,7 +269,7 @@ struct IslandSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("맥북 내장(노치) 화면 상단 가운데에 노치를 감싸는 아일랜드를 띄웁니다. 볼륨·밝기·충전·입력기·곡 변경·다른 앱 알림은 노치 양옆으로 넓어지며 잠깐 보이고(왼쪽: 아이콘, 오른쪽: 짧은 글), 마우스를 올리거나 클릭하면 아래로 펼쳐져 음악·도구·보관함·알림 탭이 나옵니다. 외장 모니터는 기본으로 꺼져 있으며 아래에서 화면별로 켤 수 있습니다.")
+            Text("맥북 내장(노치) 화면 상단 가운데에 노치를 감싸는 아일랜드를 띄웁니다. 볼륨·밝기·충전·입력기·곡 변경은 노치 양옆으로 넓어지며 잠깐 보이고(왼쪽: 아이콘, 오른쪽: 짧은 글), 다른 앱 알림은 노치 아래로 넓은 카드가 펼쳐져 보입니다. 마우스를 올리거나 클릭하면 아래로 펼쳐져 음악·도구·보관함·알림 탭이 나옵니다. 외장 모니터는 기본으로 꺼져 있으며 아래에서 화면별로 켤 수 있습니다.")
                 .foregroundStyle(.secondary)
 
             Form {
@@ -302,7 +302,7 @@ struct IslandSettingsView: View {
                 Section {
                     Toggle(isOn: $settings.values.showAppNotifications) {
                         Text("다른 앱 알림을 아일랜드에 표시")
-                        Text("메신저·메일 등 화면에 뜨는 알림 배너를 읽어 노치 양옆에 앱 아이콘과 내용 한 줄로 보여 줍니다. 누르면 그 앱(대화)을 엽니다. 손쉬운 사용 권한이 필요합니다.")
+                        Text("메신저·메일 등 화면에 뜨는 알림 배너를 읽어 노치 아래로 펼쳐지는 카드에 앱 아이콘·제목·본문(최대 3줄)으로 보여 줍니다. 누르면 그 앱(대화)을 엽니다. 손쉬운 사용 권한이 필요합니다.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if settings.values.showAppNotifications {
@@ -426,7 +426,7 @@ public extension IslandFeature {
             model.mode = .collapsed(hasActivity: model.hasCollapsedActivity)
         } else if let event {
             model.event = event
-            model.mode = IslandNotice.mode(for: event, collapsedHeight: geometry.collapsedHeight)
+            model.mode = IslandNotice.mode(for: event, geometry: geometry)
         } else {
             model.mode = .expanded
             model.tab = tab ?? .tools

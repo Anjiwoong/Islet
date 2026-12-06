@@ -22,6 +22,14 @@ final class IslandViewModel: ObservableObject {
     @Published var screenshotsEnabled = true
     /// 받은 파일 사용 (설정).
     @Published var downloadsEnabled = false
+    /// 알림 카드가 떠 있는 동안 더 들어온 다른 앱 알림 수 (카드 아래 뒷장·'+N').
+    @Published var noticeStack = 0
+    /// 알림 카드 위에 마우스가 있는지 (사라지는 타이머 멈춤 · 닫기 버튼).
+    @Published var isNoticeHovered = false
+    /// 큰 글자 설정에 따른 알림 카드 글자 배율 (뷰가 환경에서 읽어 알려 준다).
+    var textScale: CGFloat = 1
+    /// 알림 카드의 닫기 버튼.
+    var onDismissNotice: (() -> Void)?
     /// 설정 미리보기: 탭 전환만 되고 타일·버튼은 동작하지 않는다. 담긴 것이 없어도 켠 화면 버튼을 모두 보여 준다.
     var isPreview = false
     let nowPlaying: NowPlayingCenter
@@ -120,6 +128,9 @@ struct IslandView: View {
     @ObservedObject var inbox: NotificationInbox
     @ObservedObject var screenshots: ScreenshotStore
     @ObservedObject var downloads: DownloadsStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(model: IslandViewModel) {
         self.model = model
@@ -133,14 +144,19 @@ struct IslandView: View {
 
     var body: some View {
         let size = model.size
+        let isCard = model.mode.isCard
         ZStack(alignment: .top) {
             shape.fill(Color.black)
+            if isCard { cardSurface }
             content
                 .frame(width: size.width, height: size.height, alignment: .top)
         }
         .frame(width: size.width, height: size.height)
         .clipShape(shape)
-        .shadow(color: .black.opacity(model.geometry.attachedToTop ? 0 : 0.3), radius: 6, y: 2)
+        // 알림 카드: 그 사이 더 온 알림은 카드 아래로 살짝 비치는 뒷장으로.
+        .background(alignment: .bottom) { if isCard { stackPeek(width: size.width) } }
+        .shadow(color: .black.opacity(isCard ? 0.32 : (model.geometry.attachedToTop ? 0 : 0.3)),
+                radius: isCard ? 18 : 6, y: isCard ? 8 : 2)
         .contentShape(shape)
         .onTapGesture { model.onTap?() }
         // 펼친 패널 바깥 둘레에 떠 있는 화면 버튼 (패널과 살짝 떨어진 별도 원).
@@ -148,11 +164,42 @@ struct IslandView: View {
         // 비대칭 날개: 노치(화면 가운데)는 그대로 두고 모양만 옆으로 민다.
         .offset(x: model.geometry.horizontalOffset(for: model.mode))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .animation(.spring(response: 0.35, dampingFraction: 0.82), value: model.mode)
+        // 동작 줄이기: 튀는 스프링 대신 짧은 페이드에 가깝게.
+        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.4, dampingFraction: 0.8), value: model.mode)
         .animation(.easeInOut(duration: 0.2), value: model.event)
         .animation(.easeInOut(duration: 0.18), value: model.tab)
+        .animation(.easeInOut(duration: 0.15), value: model.isNoticeHovered)
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
+        .onAppear { model.textScale = IslandNoticeLayout.textScale(for: dynamicTypeSize) }
+        .onChange(of: dynamicTypeSize) { _, size in model.textScale = IslandNoticeLayout.textScale(for: size) }
+    }
+
+    /// 알림 카드 바탕: 노치와 이어지는 검정 위에, 아래로 갈수록 아주 살짝 밝아지는 결과 가는 테두리.
+    /// 투명도 줄이기를 켜면 단색 그대로.
+    @ViewBuilder
+    private var cardSurface: some View {
+        if !reduceTransparency {
+            LinearGradient(colors: [Color.white.opacity(0), Color.white.opacity(0.075)], startPoint: .top, endPoint: .bottom)
+            shape.stroke(Color.white.opacity(0.1), lineWidth: 1)
+        }
+    }
+
+    private func stackPeek(width: CGFloat) -> some View {
+        let layers = IslandNoticeLayout.peekLayers(stacked: model.noticeStack)
+        let peek = IslandNoticeLayout.peekHeight
+        return ZStack(alignment: .bottom) {
+            ForEach(0..<layers, id: \.self) { i in
+                let depth = CGFloat(layers - i)
+                UnevenRoundedRectangle(bottomLeadingRadius: 14, bottomTrailingRadius: 14, style: .continuous)
+                    .fill(Color(white: 0.16 - 0.04 * depth))
+                    .overlay(UnevenRoundedRectangle(bottomLeadingRadius: 14, bottomTrailingRadius: 14, style: .continuous)
+                        .stroke(Color.white.opacity(0.08), lineWidth: 0.5))
+                    .frame(width: width - 28 * depth, height: 30)
+                    .offset(y: peek * depth)
+            }
+        }
+        .allowsHitTesting(false)
     }
 
     private var isCollapsed: Bool {
@@ -163,10 +210,10 @@ struct IslandView: View {
     private var shape: AnyShape {
         let size = model.size
         if model.geometry.attachedToTop {
-            let r = min(size.height / 2, model.mode == .expanded ? 24 : 10)
+            let r = min(size.height / 2, model.mode == .expanded || model.mode.isCard ? 24 : 10)
             return AnyShape(NotchShape(flare: IslandGeometry.topFlare, bottomRadius: r))
         }
-        return AnyShape(RoundedRectangle(cornerRadius: min(size.height / 2, 24), style: .continuous))
+        return AnyShape(RoundedRectangle(cornerRadius: min(size.height / 2, model.mode.isCard ? 22 : 24), style: .continuous))
     }
 
     @ViewBuilder
@@ -174,6 +221,7 @@ struct IslandView: View {
         switch model.mode {
         case .collapsed: collapsed
         case .notification: notification
+        case .card: noticeCard
         case .expanded: expanded
         }
     }
@@ -229,6 +277,19 @@ struct IslandView: View {
             }
             .padding(.horizontal, 10)
             .frame(maxHeight: .infinity)
+        }
+    }
+
+    // MARK: 다른 앱 알림 카드 (노치에서 아래로)
+
+    @ViewBuilder
+    private var noticeCard: some View {
+        if let event = model.event {
+            IslandNoticeCard(event: event,
+                             layout: IslandNoticeLayout(event: event, geometry: model.geometry, scale: model.textScale),
+                             geometry: model.geometry, stacked: model.noticeStack, hovering: model.isNoticeHovered,
+                             onClose: model.onDismissNotice)
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
         }
     }
 
