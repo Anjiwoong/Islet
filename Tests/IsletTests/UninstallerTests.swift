@@ -1,5 +1,6 @@
 import XCTest
 @testable import Uninstaller
+@testable import IsletCore
 
 final class LeftoverMatchTests: XCTestCase {
     let app = AppIdentity(url: URL(fileURLWithPath: "/Applications/Foo Bar.app"),
@@ -117,5 +118,113 @@ final class UninstallPolicyTests: XCTestCase {
         XCTAssertEqual(refusal("/Users/me/Islet copy.app", "com.islet.app"), .islet)
         XCTAssertEqual(refusal("/Applications/Foo", "com.foo"), .notAnApp)
         XCTAssertNil(refusal("/Applications/Slack.app", "com.tinyspeck.slackmacgap"))
+    }
+}
+
+final class UninstallableAppsTests: XCTestCase {
+    let isletURL = URL(fileURLWithPath: "/Applications/Islet.app")
+
+    func listable(_ app: InstalledApp, canTrash: Bool = true) -> Bool {
+        UninstallableApps.isListable(app, isletBundleURL: isletURL, canTrash: { _ in canTrash })
+    }
+
+    func testSystemAppsAreNeverListed() {
+        // 시스템 폴더에서 찾은 앱 — AppCatalog 가 CoreServices 앱을 isSystem 으로 더해도 목록에서 빠져야 한다.
+        XCTAssertFalse(listable(InstalledApp(path: "/System/Library/CoreServices/Finder.app", name: "Finder",
+                                             bundleIdentifier: "com.apple.finder", isSystem: true)))
+        XCTAssertFalse(listable(InstalledApp(path: "/System/Applications/Calculator.app", name: "계산기",
+                                             bundleIdentifier: "com.apple.calculator", isSystem: true)))
+        // isSystem 만으로도 뺀다 (경로·번들 ID 가 평범해 보여도).
+        XCTAssertFalse(listable(InstalledApp(path: "/Applications/Plain.app", name: "Plain",
+                                             bundleIdentifier: "com.example.plain", isSystem: true)))
+        // isSystem 이 빠져도 /System 아래면 뺀다.
+        XCTAssertFalse(listable(InstalledApp(path: "/System/Library/CoreServices/Other.app", name: "Other",
+                                             bundleIdentifier: "com.example.other")))
+    }
+
+    func testAppleIsletAndUntrashableAppsAreExcluded() {
+        XCTAssertFalse(listable(InstalledApp(path: "/Applications/Safari.app", name: "Safari", bundleIdentifier: "com.apple.Safari")))
+        XCTAssertFalse(listable(InstalledApp(path: "/Applications/Islet.app", name: "Islet", bundleIdentifier: "com.islet.app")))
+        XCTAssertFalse(listable(InstalledApp(path: "/Users/me/Applications/Islet copy.app", name: "Islet", bundleIdentifier: "com.islet.app")))
+        let foo = InstalledApp(path: "/Applications/Foo.app", name: "Foo", bundleIdentifier: "com.example.foo")
+        XCTAssertTrue(listable(foo))
+        XCTAssertFalse(listable(foo, canTrash: false))
+    }
+
+    func testCanTrashChecksBundleAndParentPermissions() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("islet-trash-\(UUID().uuidString)")
+        let app = dir.appendingPathComponent("Mine.app")
+        try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: app.path)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        XCTAssertTrue(UninstallableApps.canTrashWithCurrentUser(app))
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: app.path)
+        XCTAssertFalse(UninstallableApps.canTrashWithCurrentUser(app), "번들에 쓸 수 없으면 옮길 수 없다")
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: app.path)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
+        XCTAssertFalse(UninstallableApps.canTrashWithCurrentUser(app), "들어 있는 폴더에 쓸 수 없으면 옮길 수 없다")
+        XCTAssertFalse(UninstallableApps.canTrashWithCurrentUser(URL(fileURLWithPath: "/System/Applications/Calculator.app")))
+    }
+
+    func testScannedSystemFolderNeverReachesList() throws {
+        // AppCatalog 가 시스템 폴더로 훑은 앱은 (권한 검사와 무관하게) 목록에 오지 않는다.
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("islet-catalog-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        func makeApp(_ folder: String, _ name: String, _ bid: String, version: String) throws {
+            let contents = root.appendingPathComponent("\(folder)/\(name).app/Contents")
+            try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+            let info: NSDictionary = ["CFBundleIdentifier": bid, "CFBundleName": name, "CFBundleShortVersionString": version]
+            XCTAssertTrue(info.write(to: contents.appendingPathComponent("Info.plist"), atomically: true))
+        }
+        try makeApp("user", "Editor", "com.example.editor", version: "2.1")
+        try makeApp("core", "Viewer", "com.example.viewer", version: "1.0")
+        let installed = AppCatalog.scan(folders: [
+            .init(url: root.appendingPathComponent("user"), isSystem: false),
+            .init(url: root.appendingPathComponent("core"), isSystem: true),
+        ])
+        XCTAssertEqual(installed.count, 2)
+        let list = UninstallableApps.make(from: installed, isListable: { self.listable($0) })
+        XCTAssertEqual(list.map(\.name), ["Editor"])
+        XCTAssertEqual(list.first?.version, "2.1")
+        XCTAssertNil(list.first?.size)
+    }
+
+    func testMakeKeepsSizeOnlyWhenVersionUnchanged() {
+        let installed = [InstalledApp(path: "/Applications/A.app", name: "A", bundleIdentifier: "a"),
+                         InstalledApp(path: "/Applications/B.app", name: "B", bundleIdentifier: "b")]
+        let previous = [UninstallableApp(path: "/Applications/A.app", name: "A", bundleIdentifier: "a", version: "1", size: 10),
+                        UninstallableApp(path: "/Applications/B.app", name: "B", bundleIdentifier: "b", version: "1", size: 20)]
+        let list = UninstallableApps.make(from: installed, previous: previous,
+                                          version: { $0.lastPathComponent == "A.app" ? "1" : "2" }, isListable: { _ in true })
+        XCTAssertEqual(list.map(\.size), [10, nil])
+        XCTAssertEqual(list.map(\.version), ["1", "2"])
+    }
+
+    let sample = [
+        UninstallableApp(path: "/Applications/b.app", name: "beta", bundleIdentifier: "com.example.beta", size: 300),
+        UninstallableApp(path: "/Applications/A10.app", name: "App 10", bundleIdentifier: "com.example.ten", size: nil),
+        UninstallableApp(path: "/Applications/A2.app", name: "App 2", bundleIdentifier: "com.example.two", size: 300),
+        UninstallableApp(path: "/Applications/g.app", name: "Gamma", bundleIdentifier: nil, size: 5000),
+        UninstallableApp(path: "/Applications/d.app", name: "Delta", bundleIdentifier: "com.example.delta", size: nil),
+    ]
+
+    func testSortByName() {
+        XCTAssertEqual(UninstallableApps.filter(sample, query: "", order: .name).map(\.name),
+                       ["App 2", "App 10", "beta", "Delta", "Gamma"])
+    }
+
+    func testSortBySizeLargestFirstUnknownLast() {
+        XCTAssertEqual(UninstallableApps.filter(sample, query: "", order: .size).map(\.name),
+                       ["Gamma", "App 2", "beta", "App 10", "Delta"])
+    }
+
+    func testSearchByNameOrBundleID() {
+        XCTAssertEqual(UninstallableApps.filter(sample, query: "  APP ", order: .name).map(\.name), ["App 2", "App 10"])
+        XCTAssertEqual(UninstallableApps.filter(sample, query: "example.del", order: .name).map(\.name), ["Delta"])
+        XCTAssertEqual(UninstallableApps.filter(sample, query: "gam", order: .size).map(\.name), ["Gamma"])
+        XCTAssertTrue(UninstallableApps.filter(sample, query: "없는 앱", order: .name).isEmpty)
     }
 }
