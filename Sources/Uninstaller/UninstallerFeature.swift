@@ -10,16 +10,18 @@ public final class UninstallerFeature: IsletFeature {
     public let systemImage = "trash"
 
     private let model = UninstallerModel()
+    private let appList = AppListModel()
 
     public init() {}
 
     public func makeSettingsView() -> AnyView {
-        AnyView(UninstallerView(model: model))
+        AnyView(UninstallerView(model: model, appList: appList))
     }
 }
 
 struct UninstallerView: View {
     @ObservedObject var model: UninstallerModel
+    @ObservedObject var appList: AppListModel
     @State private var isDropTargeted = false
     @State private var confirming = false
 
@@ -32,7 +34,8 @@ struct UninstallerView: View {
                 header(app)
                 content
             } else {
-                dropZone
+                AppListView(list: appList, isDropTargeted: isDropTargeted,
+                            onSelect: { model.load(appURL: $0) }, onChooseOther: chooseApp)
             }
         }
         .padding(20)
@@ -42,18 +45,6 @@ struct UninstallerView: View {
         } message: {
             Text("합계 \(format(model.selectedSize)). 휴지통에서 되살릴 수 있습니다.")
         }
-    }
-
-    private var dropZone: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "arrow.down.app").font(.system(size: 40)).foregroundStyle(.secondary)
-            Text("삭제할 앱(.app)을 여기에 끌어다 놓거나").foregroundStyle(.secondary)
-            Button("앱 선택…") { chooseApp() }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: 12)
-            .strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [6]))
-            .foregroundStyle(isDropTargeted ? Color.accentColor : .secondary.opacity(0.4)))
     }
 
     private func header(_ app: AppIdentity) -> some View {
@@ -66,7 +57,7 @@ struct UninstallerView: View {
             }
             Spacer()
             Button("다른 앱…") { chooseApp() }
-            Button("닫기") { model.clear() }
+            Button("목록으로") { model.clear() }
         }
     }
 
@@ -147,5 +138,85 @@ struct UninstallerView: View {
 
     private func format(_ bytes: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+}
+
+/// 삭제할 수 있는 앱 목록 (앱 삭제 화면의 첫 화면).
+struct AppListView: View {
+    @ObservedObject var list: AppListModel
+    var isDropTargeted: Bool
+    var onSelect: (URL) -> Void
+    var onChooseOther: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                TextField("앱 이름 검색", text: $list.query)
+                    .textFieldStyle(.roundedBorder)
+                Picker("정렬", selection: $list.order) {
+                    ForEach(UninstallableApps.SortOrder.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                Button {
+                    list.reload()
+                } label: { Image(systemName: "arrow.clockwise") }
+                    .help("목록 새로 고침")
+            }
+
+            ZStack {
+                List {
+                    ForEach(list.visibleApps) { app in
+                        Button { onSelect(app.url) } label: { row(app) }
+                            .buttonStyle(.plain)
+                    }
+                }
+                .listStyle(.inset(alternatesRowBackgrounds: true))
+
+                if list.isLoading {
+                    ProgressView("앱 목록을 불러오는 중…")
+                } else if list.visibleApps.isEmpty {
+                    Text(list.query.trimmingCharacters(in: .whitespaces).isEmpty ? "삭제할 수 있는 앱이 없습니다." : "검색 결과가 없습니다.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .overlay(RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(Color.accentColor, lineWidth: 2)
+                .opacity(isDropTargeted ? 1 : 0))
+
+            HStack {
+                Image(systemName: "arrow.down.app").foregroundStyle(.secondary)
+                Text("목록에 없는 앱은 여기에 끌어다 놓거나 직접 고르세요.").font(.callout).foregroundStyle(.secondary)
+                Button("앱 선택…", action: onChooseOther)
+                Spacer()
+                Text(summary).font(.callout).monospacedDigit().foregroundStyle(.secondary)
+            }
+        }
+        .onAppear { list.activate() }
+        .onDisappear { list.deactivate() }
+    }
+
+    private func row(_ app: UninstallableApp) -> some View {
+        HStack(spacing: 10) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: app.path)).resizable().frame(width: 32, height: 32)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(app.name).lineLimit(1)
+                Text(app.version.map { "버전 \($0)" } ?? "버전 정보 없음").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text(app.size.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "…")
+                .monospacedDigit().foregroundStyle(.secondary)
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+        }
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
+        .help(app.path)
+    }
+
+    private var summary: String {
+        let count = list.apps.count
+        guard let total = list.totalSize else { return "앱 \(count)개" }
+        return "앱 \(count)개 · \(ByteCountFormatter.string(fromByteCount: total, countStyle: .file))"
     }
 }
