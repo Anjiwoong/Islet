@@ -16,6 +16,7 @@ import AppVolume
 import Snippets
 import ColorPicker
 import Microphone
+import Display
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -33,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let snippets = SnippetsFeature()
     let colorPicker = ColorPickerFeature()
     let microphone = MicrophoneFeature()
+    let display = DisplayFeature()
     lazy var apps = AppsFeature(launcher: launcher.store, inputSource: inputSource.store)
     lazy var notchLayout = LayoutFeature(kind: .notch) { [unowned self] in self.island.layoutPreview() }
     lazy var menuBarLayout = LayoutFeature(kind: .menuBar) { [unowned self] in AnyView(self.makePanel()) }
@@ -53,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         colorPicker,
         appVolume,
         microphone,
+        display,
         island,
         screenshots,
         downloads,
@@ -218,7 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let router = SettingsRouter()
         tools.clipboardCount = 24
         tools.shelfCount = 3
-        for page in ["general", "apps", "window", "keepAwake", "clipboard", "island", "notchLayout", "menuBarLayout", "menuBarOrganizer", "screenshots", "downloads", "snippets", "colorPicker", "appVolume", "microphone"] {
+        for page in ["general", "apps", "window", "keepAwake", "clipboard", "island", "notchLayout", "menuBarLayout", "menuBarOrganizer", "screenshots", "downloads", "snippets", "colorPicker", "appVolume", "microphone", "display"] {
             router.selection = page
             if page == "apps" { apps.model.select(path: "/System/Applications/Calculator.app") }
             Snapshot.render(SettingsRootView(features: features, router: router), size: CGSize(width: 880, height: 600),
