@@ -327,3 +327,41 @@ final class UninstallerLinkAndPermissionTests: XCTestCase {
         XCTAssertFalse(LeftoverScanner(libraryURL: root.appendingPathComponent("NoLibrary")).scan(identity).contains { $0.reason == .appLink })
     }
 }
+
+/// 앱 삭제 목록이 공용 `AppCatalogMonitor` 를 따라 바뀌는지 (하위 폴더 포함).
+@MainActor
+final class AppListModelTests: XCTestCase {
+    func testListFollowsCatalogMonitorIncludingSubfolders() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("islet-applist-\(UUID().uuidString)")
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let folder = AppCatalog.Folder(url: root, isSystem: false)
+        let monitor = AppCatalogMonitor(folders: [root], debounce: AppCatalogDebounce(delay: 0.2, maxDelay: 1), latency: 0.05) {
+            AppCatalog.scan(folders: [folder], extraSystemApps: [])
+        }
+        let model = AppListModel(monitor: monitor, isListable: { _ in true })
+
+        func waitFor(_ what: String, _ condition: () -> Bool) async throws {
+            for _ in 0..<100 where !condition() { try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertTrue(condition(), what)
+        }
+
+        model.activate()
+        try await waitFor("처음 목록") { !model.isLoading }
+        XCTAssertTrue(model.apps.isEmpty)
+
+        // 하위 폴더(예: Utilities)에 설치된 앱도 반영된다.
+        let app = root.appendingPathComponent("Utilities/Nested.app/Contents")
+        try fm.createDirectory(at: app, withIntermediateDirectories: true)
+        try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": "test.nested"], format: .xml, options: 0)
+            .write(to: app.appendingPathComponent("Info.plist"))
+        try await waitFor("하위 폴더 앱 추가") { model.apps.map(\.bundleIdentifier) == ["test.nested"] }
+        try await waitFor("크기 계산") { model.totalSize != nil }
+
+        try fm.removeItem(at: root.appendingPathComponent("Utilities/Nested.app"))
+        try await waitFor("앱 삭제") { model.apps.isEmpty }
+
+        model.deactivate()
+    }
+}
