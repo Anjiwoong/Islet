@@ -50,6 +50,8 @@ public final class DisplayFeature: IsletFeature {
 
 struct DisplaySettingsView: View {
     @ObservedObject var controller: DisplayController
+    /// 처음부터 '다른 해상도' 주사율을 고른 상태로 그릴 디스플레이 (스냅샷용).
+    var wantedRates: [CGDirectDisplayID: Int] = [:]
 
     var body: some View {
         Form {
@@ -59,7 +61,7 @@ struct DisplaySettingsView: View {
                 }
             }
             ForEach(controller.displays) { display in
-                DisplaySection(controller: controller, display: display)
+                DisplaySection(controller: controller, display: display, wantedRate: wantedRates[display.id])
             }
             Section {
                 if let error = controller.lastError {
@@ -67,6 +69,8 @@ struct DisplaySettingsView: View {
                         .font(.caption).foregroundStyle(.orange)
                 }
                 Text("모드를 바꾸면 확인 창이 뜹니다. 15초 안에 '유지' 를 누르지 않으면 원래 모드로 돌아가므로, 화면이 나오지 않아도 기다리면 됩니다.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("주사율을 고르면 지금 해상도에서 그 주사율로 바꿉니다. 지금 해상도에서 쓸 수 없는 주사율은 '다른 해상도' 로 표시되고, 고르면 그 주사율을 쓸 수 있는 해상도 목록이 나옵니다.")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("HiDPI 는 픽셀을 두 배로 써서 글자를 또렷하게 그리는 모드입니다. 디스플레이를 연결하거나 빼면 목록이 바로 바뀝니다.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -78,43 +82,39 @@ struct DisplaySettingsView: View {
 }
 
 /// 디스플레이 하나: 이름·지금 모드, 종류·주사율 고르기, 모드 목록.
+///
+/// 주사율을 고르면 지금 해상도에서 그 주사율 모드로 바로 바꾼다. 지금 해상도에 그 주사율이 없으면
+/// 안내와 함께 그 주사율을 쓸 수 있는 해상도 목록을 보여 주고 거기서 고르게 한다.
 struct DisplaySection: View {
     @ObservedObject var controller: DisplayController
     let display: DisplayInfo
     @State private var filter: DisplayModeFilter = .all
-    /// nil = 지금 모드의 주사율.
-    @State private var refresh: Int?
+    /// 골랐지만 지금 해상도에서는 쓸 수 없는 주사율 (그 주사율의 해상도 목록을 보여 주는 중).
+    @State private var wantedRate: Int?
 
-    private var rates: [Int] { DisplayModeCatalog.refreshRates(in: display.modes) }
-    private var selectedRate: Int? {
-        guard rates.count > 1 else { return nil }
-        return refresh ?? display.current?.refreshKey ?? rates.first
+    init(controller: DisplayController, display: DisplayInfo, wantedRate: Int? = nil) {
+        self.controller = controller
+        self.display = display
+        _wantedRate = State(initialValue: wantedRate)
+    }
+
+    private var options: [DisplayModeCatalog.RefreshOption] {
+        DisplayModeCatalog.refreshOptions(in: display.modes, current: display.current)
+    }
+
+    /// 지금 해상도에서 쓸 수 없는 주사율을 고른 상태면 그 주사율과 안내 (이미 쓸 수 있게 됐으면 nil).
+    private var unavailable: (rate: Int, maxHere: Int?, alternatives: [DisplayMode])? {
+        guard let wantedRate,
+              case .unavailable(let maxHere, let alternatives) = DisplayModeCatalog.resolveRefresh(wantedRate, in: display.modes, current: display.current)
+        else { return nil }
+        return (wantedRate, maxHere, alternatives)
     }
 
     var body: some View {
         Section {
-            HStack(spacing: 12) {
-                Image(systemName: display.symbol)
-                    .font(.system(size: 20, weight: .medium))
-                    .frame(width: 36, height: 36)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(display.name).font(.headline)
-                        if display.isBuiltin { Badge(text: "내장") }
-                        if display.isMain { Badge(text: "주 화면") }
-                    }
-                    Text(display.current.map { "지금: \($0.summary)" } ?? "지금 모드를 읽지 못했습니다.")
-                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                }
-                Spacer()
-                if let def = display.defaultMode, def.modeID != display.current?.modeID {
-                    Button("기본으로") { controller.apply(def, to: display.id) }
-                        .help("시스템 기본 모드: \(def.summary)")
-                }
-            }
-            .padding(.vertical, 2)
-            if DisplayModeCatalog.hasBothKinds(display.modes) || rates.count > 1 {
+            header
+            let options = options
+            if DisplayModeCatalog.hasBothKinds(display.modes) || options.count > 1 {
                 // 폼 안에서 이름표 달린 Picker 에 fixedSize 를 주면 폼 이름표 칸까지 이상적 폭에 들어가 페이지가 창보다 넓어진다.
                 // 이름표를 따로 두고 Picker 이름표는 숨긴다.
                 HStack(spacing: 8) {
@@ -126,24 +126,136 @@ struct DisplaySection: View {
                         .pickerStyle(.segmented).labelsHidden().fixedSize()
                     }
                     Spacer(minLength: 8)
-                    if rates.count > 1 {
-                        Text("주사율")
-                        Picker("주사율", selection: Binding(get: { selectedRate ?? 0 }, set: { refresh = $0 })) {
-                            ForEach(rates, id: \.self) { Text(DisplayMode.refreshText($0) ?? "알 수 없음").tag($0) }
-                        }
-                        .labelsHidden().fixedSize()
+                    if options.count > 1 { refreshPicker(options) }
+                }
+            }
+            if let unavailable {
+                RefreshUnavailableNotice(rate: unavailable.rate, maxHere: unavailable.maxHere, current: display.current,
+                                         viaHDMIAdapter: display.isLimitedByHDMIAdapter) {
+                    wantedRate = nil
+                }
+                let modes = DisplayModeCatalog.visible(unavailable.alternatives, filter: filter, refresh: nil, current: nil)
+                if modes.isEmpty {
+                    Text("고른 종류에는 \(DisplayMode.refreshText(unavailable.rate) ?? "이 주사율") 해상도가 없습니다. 종류를 '전체' 로 바꿔 보세요.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                ForEach(modes) { mode in
+                    ModeRow(mode: mode, display: display, isDefault: mode.modeID == display.defaultMode?.modeID,
+                            showsRefresh: false, disabled: controller.pending != nil) {
+                        controller.apply(mode, to: display.id)
+                        wantedRate = nil
+                    }
+                }
+            } else {
+                let rate = display.current?.refreshKey
+                let visible = DisplayModeCatalog.visible(display.modes, filter: filter, refresh: options.count > 1 ? rate : nil,
+                                                         current: display.current)
+                ForEach(visible) { mode in
+                    ModeRow(mode: mode, display: display, isDefault: mode.modeID == display.defaultMode?.modeID,
+                            showsRefresh: options.count > 1 && mode.refreshKey != rate,
+                            disabled: controller.pending != nil) {
+                        controller.apply(mode, to: display.id)
                     }
                 }
             }
-            let visible = DisplayModeCatalog.visible(display.modes, filter: filter, refresh: selectedRate, current: display.current)
-            ForEach(visible) { mode in
-                ModeRow(mode: mode, display: display, isDefault: mode.modeID == display.defaultMode?.modeID,
-                        showsRefresh: rates.count > 1 && mode.refreshKey != selectedRate,
-                        disabled: controller.pending != nil) {
-                    controller.apply(mode, to: display.id)
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            Image(systemName: display.symbol)
+                .font(.system(size: 20, weight: .medium))
+                .frame(width: 36, height: 36)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(display.name).font(.headline)
+                    if display.isBuiltin { Badge(text: "내장") }
+                    if display.isMain { Badge(text: "주 화면") }
                 }
+                Text(display.current.map { "지금: \($0.summary)" } ?? "지금 모드를 읽지 못했습니다.")
+                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            }
+            Spacer()
+            if let def = display.defaultMode, def.modeID != display.current?.modeID {
+                Button("기본으로") {
+                    controller.apply(def, to: display.id)
+                    wantedRate = nil
+                }
+                .help("시스템 기본 모드: \(def.summary)")
             }
         }
+        .padding(.vertical, 2)
+    }
+
+    /// 주사율 고르기: 지금 해상도에서 쓸 수 있는 것과 다른 해상도에서만 쓸 수 있는 것을 나눠 보여 준다.
+    private func refreshPicker(_ options: [DisplayModeCatalog.RefreshOption]) -> some View {
+        let here = options.filter(\.isAvailableHere)
+        let elsewhere = options.filter { !$0.isAvailableHere }
+        return HStack(spacing: 8) {
+            Text("주사율")
+            Picker("주사율", selection: Binding(get: { wantedRate ?? display.current?.refreshKey ?? 0 }, set: choose)) {
+                Section("이 해상도") {
+                    ForEach(here) { Text(DisplayMode.refreshText($0.rate) ?? "알 수 없음").tag($0.rate) }
+                }
+                if !elsewhere.isEmpty {
+                    Section("다른 해상도에서") {
+                        ForEach(elsewhere) { Text("\(DisplayMode.refreshText($0.rate) ?? "알 수 없음") · 다른 해상도").tag($0.rate) }
+                    }
+                }
+            }
+            .labelsHidden().fixedSize()
+            .disabled(controller.pending != nil)
+            .help("지금 해상도에서 고른 주사율로 바로 바꿉니다. '다른 해상도' 가 붙은 주사율은 그 주사율을 쓸 수 있는 해상도 목록을 보여 줍니다.")
+        }
+    }
+
+    private func choose(_ rate: Int) {
+        switch controller.applyRefresh(rate, to: display.id) {
+        case .alreadyCurrent, .apply: wantedRate = nil
+        case .unavailable: wantedRate = rate
+        }
+    }
+}
+
+/// 지금 해상도에 없는 주사율을 골랐을 때의 안내.
+struct RefreshUnavailableNotice: View {
+    let rate: Int
+    let maxHere: Int?
+    let current: DisplayMode?
+    /// USB-C–HDMI 어댑터 때문에 묶인 것으로 보이면 어댑터 안내를 덧붙인다.
+    var viaHDMIAdapter = false
+    let cancel: () -> Void
+
+    private var rateText: String { DisplayMode.refreshText(rate) ?? "이 주사율" }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "info.circle.fill").foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(headline).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text("케이블·포트·어댑터가 넘길 수 있는 대역폭에 따라 높은 해상도에서는 높은 주사율이 제한될 수 있습니다. 더 빠른 규격을 지원하는 케이블이나 포트로 연결하면 지금 해상도에서도 쓸 수 있을 수 있습니다.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if viaHDMIAdapter {
+                    Text(Self.adapterAdvice)
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 4)
+            Button("닫기", action: cancel).controlSize(.small)
+        }
+        .padding(.vertical, 2)
+    }
+
+    static let adapterAdvice = "USB-C–HDMI 어댑터로 연결되어 있습니다. HDMI 2.0 이상을 지원하는 어댑터나 USB-C–DisplayPort 케이블을 쓰면 높은 해상도에서도 60Hz 를 쓸 수 있습니다."
+
+    private var headline: String {
+        let tail = "\(rateText) 는 아래 해상도에서 쓸 수 있습니다."
+        guard let current else { return tail }
+        if let maxHere, let maxText = DisplayMode.refreshText(maxHere) {
+            return "이 해상도(\(current.resolutionText))에서는 최대 \(maxText) 입니다. " + tail
+        }
+        return "이 해상도(\(current.resolutionText))에서는 \(rateText) 를 쓸 수 없습니다. " + tail
     }
 }
 
@@ -198,7 +310,7 @@ private struct Badge: View {
 
 // MARK: - 메뉴바 패널 (타일을 눌러 펼침)
 
-/// 디스플레이마다 지금 모드와 바꾸기 메뉴. 메뉴에는 지금 주사율의 모드만, 나머지는 설정에서.
+/// 디스플레이마다 지금 모드와 바꾸기 메뉴. 해상도 목록은 지금 주사율의 모드만, 주사율은 하위 메뉴에서 바꾼다.
 public struct DisplayQuickView: View {
     @ObservedObject var controller: DisplayController
 
@@ -254,8 +366,52 @@ public struct DisplayQuickView: View {
                 }
             }
         }
+        let options = DisplayModeCatalog.refreshOptions(in: display.modes, current: display.current)
+        if options.count > 1 {
+            Divider()
+            Menu("주사율 · \(display.current?.refreshText ?? "알 수 없음")") { refreshItems(display, options: options) }
+        }
         Divider()
         Button("모든 모드 보기…") { QuickTools.shared.openSettings(page: "display") }
+    }
+
+    /// 주사율 메뉴: 지금 해상도에서 쓸 수 있는 주사율은 바로 바꾸고,
+    /// 다른 해상도에서만 쓸 수 있는 주사율은 그 주사율의 해상도 목록을 하위 메뉴로 보여 준다.
+    @ViewBuilder
+    private func refreshItems(_ display: DisplayInfo, options: [DisplayModeCatalog.RefreshOption]) -> some View {
+        let current = display.current
+        Section("이 해상도") {
+            ForEach(options.filter(\.isAvailableHere)) { option in
+                let text = DisplayMode.refreshText(option.rate) ?? "알 수 없음"
+                Button {
+                    controller.applyRefresh(option.rate, to: display.id)
+                } label: {
+                    if option.rate == current?.refreshKey { Label(text, systemImage: "checkmark") } else { Text(text) }
+                }
+            }
+        }
+        let elsewhere = options.filter { !$0.isAvailableHere }
+        if !elsewhere.isEmpty {
+            Section("다른 해상도에서") {
+                ForEach(elsewhere) { option in
+                    let text = DisplayMode.refreshText(option.rate) ?? "알 수 없음"
+                    Menu("\(text) · 다른 해상도") {
+                        if let current, let maxHere = DisplayModeCatalog.refreshRates(atResolutionOf: current, in: display.modes).first,
+                           let maxText = DisplayMode.refreshText(maxHere) {
+                            Text("이 해상도에서는 최대 \(maxText) 입니다")
+                        }
+                        if display.isLimitedByHDMIAdapter {
+                            Text("USB-C–HDMI 어댑터 연결 · 자세한 안내는 설정에서")
+                        }
+                        ForEach(DisplayModeCatalog.modes(withRefresh: option.rate, in: display.modes)) { mode in
+                            Button(mode.isHiDPI ? "\(mode.resolutionText) · HiDPI" : mode.resolutionText) {
+                                controller.apply(mode, to: display.id)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

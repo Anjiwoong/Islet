@@ -47,6 +47,11 @@ public struct DisplayMode: Hashable, Sendable, Identifiable {
         public let width, height, pixelWidth, pixelHeight, refresh: Int
     }
 
+    /// 같은 해상도인지 (포인트·픽셀 크기가 같음 → HiDPI 여부도 같음). 주사율은 보지 않는다.
+    public func hasSameResolution(as other: DisplayMode) -> Bool {
+        width == other.width && height == other.height && pixelWidth == other.pixelWidth && pixelHeight == other.pixelHeight
+    }
+
     public var key: Key {
         Key(width: width, height: height, pixelWidth: pixelWidth, pixelHeight: pixelHeight, refresh: refreshKey)
     }
@@ -174,5 +179,56 @@ public enum DisplayModeCatalog {
     /// 이 디스플레이에 HiDPI 모드와 일반 모드가 함께 있는지 (종류 고르기를 보일지).
     public static func hasBothKinds(_ modes: [DisplayMode]) -> Bool {
         modes.contains(where: \.isHiDPI) && modes.contains { !$0.isHiDPI }
+    }
+
+    // MARK: 주사율 바꾸기
+
+    /// 주사율 고르기 항목 하나.
+    public struct RefreshOption: Hashable, Sendable, Identifiable {
+        /// 0.01Hz 단위 열쇠.
+        public let rate: Int
+        /// 지금 해상도에서 바로 쓸 수 있는지 (아니면 다른 해상도로 바꿔야 함).
+        public let isAvailableHere: Bool
+        public var id: Int { rate }
+    }
+
+    /// 주사율을 골랐을 때 할 일.
+    public enum RefreshResolution: Equatable, Sendable {
+        /// 이미 그 주사율이다.
+        case alreadyCurrent
+        /// 지금 해상도의 그 주사율 모드로 바꾸면 된다.
+        case apply(DisplayMode)
+        /// 지금 해상도에는 그 주사율이 없다. `maxHere` 는 지금 해상도의 가장 높은 주사율,
+        /// `alternatives` 는 그 주사율을 쓸 수 있는 다른 해상도 모드 (정렬된 순서).
+        case unavailable(maxHere: Int?, alternatives: [DisplayMode])
+    }
+
+    /// 지금 해상도(같은 포인트·픽셀 크기)에서 쓸 수 있는 주사율.
+    public static func refreshRates(atResolutionOf current: DisplayMode, in modes: [DisplayMode]) -> [Int] {
+        var rates = Set(modes.filter { $0.hasSameResolution(as: current) }.map(\.refreshKey))
+        rates.insert(current.refreshKey)
+        return rates.sorted(by: >)
+    }
+
+    /// 주사율 고르기 항목: 모든 주사율(높은 것부터)과 지금 해상도에서 쓸 수 있는지.
+    public static func refreshOptions(in modes: [DisplayMode], current: DisplayMode?) -> [RefreshOption] {
+        let here = current.map { Set(refreshRates(atResolutionOf: $0, in: modes)) }
+        return refreshRates(in: modes).map { RefreshOption(rate: $0, isAvailableHere: here?.contains($0) ?? true) }
+    }
+
+    /// 주사율을 골랐을 때: 지금 해상도에 그 주사율이 있으면 그 모드, 없으면 그 주사율이 있는 해상도 목록.
+    public static func resolveRefresh(_ rate: Int, in modes: [DisplayMode], current: DisplayMode?) -> RefreshResolution {
+        guard let current else { return .unavailable(maxHere: nil, alternatives: Self.modes(withRefresh: rate, in: modes)) }
+        if current.refreshKey == rate { return .alreadyCurrent }
+        if let match = modes.first(where: { $0.hasSameResolution(as: current) && $0.refreshKey == rate }) {
+            return .apply(match)
+        }
+        return .unavailable(maxHere: refreshRates(atResolutionOf: current, in: modes).first,
+                            alternatives: Self.modes(withRefresh: rate, in: modes))
+    }
+
+    /// 그 주사율을 쓰는 모드 (정렬된 순서 유지).
+    public static func modes(withRefresh rate: Int, in modes: [DisplayMode]) -> [DisplayMode] {
+        modes.filter { $0.refreshKey == rate }
     }
 }

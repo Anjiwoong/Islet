@@ -282,3 +282,155 @@ final class DisplaySettingsLayoutTests: XCTestCase {
         }
     }
 }
+
+/// 4K 에서는 24·25·30Hz 만 되고 60Hz 는 낮은 해상도에만 있는 외장 모니터 (실제 제보 환경의 모드 목록).
+@MainActor
+final class DisplayRefreshRateTests: XCTestCase {
+    private let builtinID: CGDirectDisplayID = 1
+    private let externalID: CGDirectDisplayID = 2
+    private let builtin = mode(1, 1470, 956, scale: 2, hz: 60, flags: defaultFlag)
+    private let uhd30 = mode(10, 3840, 2160, hz: 30, flags: nativeFlag)
+    private let fhd30 = mode(32, 1920, 1080, hz: 30)
+    private let fhd60 = mode(31, 1920, 1080, hz: 60)
+
+    private var externalModes: [DisplayMode] {
+        [uhd30, mode(11, 3840, 2160, hz: 25), mode(12, 3840, 2160, hz: 24),
+         mode(20, 2560, 1440, hz: 60), mode(21, 2560, 1440, hz: 30),
+         mode(30, 1920, 1080, scale: 2, hz: 30, flags: defaultFlag),   // HiDPI 1920 × 1080 (3840 × 2160 픽셀) 은 30Hz 뿐
+         fhd60, fhd30,
+         mode(40, 1600, 900, hz: 60),
+         mode(50, 1280, 720, scale: 2, hz: 60), mode(51, 1280, 720, hz: 60)]
+    }
+
+    private func makeController(current: DisplayMode) -> (DisplayController, FakeBackend) {
+        let backend = FakeBackend(displays: [(builtinID, "내장 디스플레이", true, true), (externalID, "외장 모니터", false, false)],
+                                  modes: [builtinID: [builtin], externalID: externalModes],
+                                  current: [builtinID: builtin, externalID: current])
+        let controller = DisplayController(backend: backend, confirmTimeout: 60)
+        controller.reload()
+        return (controller, backend)
+    }
+
+    func testRefreshOptionsMarkWhatTheCurrentResolutionSupports() {
+        let (controller, _) = makeController(current: uhd30)
+        let display = controller.display(externalID)!
+        let options = DisplayModeCatalog.refreshOptions(in: display.modes, current: display.current)
+        XCTAssertEqual(options.map(\.rate), [6000, 3000, 2500, 2400])
+        XCTAssertEqual(options.filter(\.isAvailableHere).map(\.rate), [3000, 2500, 2400])
+        XCTAssertEqual(options.filter { !$0.isAvailableHere }.map(\.rate), [6000])
+        // 내장 화면은 주사율이 하나뿐.
+        XCTAssertEqual(DisplayModeCatalog.refreshOptions(in: controller.display(builtinID)!.modes, current: builtin).count, 1)
+    }
+
+    func testChoosing60HzAt4K30ListsResolutionsWith60HzAndChangesNothing() {
+        let (controller, backend) = makeController(current: uhd30)
+        let result = controller.applyRefresh(6000, to: externalID)
+        guard case .unavailable(let maxHere, let alternatives) = result else {
+            return XCTFail("지금 해상도에 60Hz 가 없어야 한다: \(result)")
+        }
+        XCTAssertEqual(maxHere, 3000, "이 해상도에서는 최대 30Hz")
+        XCTAssertEqual(alternatives.map(\.modeID), [20, 31, 40, 50, 51])
+        XCTAssertTrue(alternatives.allSatisfy { $0.refreshKey == 6000 })
+        XCTAssertTrue(backend.setCalls.isEmpty, "지금 해상도에 없으면 아무것도 바꾸지 않는다")
+        XCTAssertNil(controller.pending)
+    }
+
+    func testChoosing60HzAt1080p30SwitchesToSameResolution60Hz() {
+        let (controller, backend) = makeController(current: fhd30)
+        let result = controller.applyRefresh(6000, to: externalID)
+        XCTAssertEqual(result, .apply(fhd60))
+        XCTAssertEqual(backend.setCalls.map(\.0.modeID), [31])
+        XCTAssertEqual(backend.persistences, [.session], "확인 전에는 이번 로그인 동안만")
+        XCTAssertEqual(controller.pending?.previous.modeID, 32)
+        XCTAssertEqual(controller.pending?.applied.modeID, 31)
+        controller.revert()
+        XCTAssertEqual(backend.current[externalID]?.modeID, 32)
+    }
+
+    func testHiDPIResolutionDoesNotJumpToStandardMode() {
+        // HiDPI 1920 × 1080 은 30Hz 뿐: 일반 1920 × 1080 @60 으로 슬쩍 바꾸지 않고 목록을 보여 준다.
+        let hiDPI = mode(30, 1920, 1080, scale: 2, hz: 30, flags: defaultFlag)
+        let (controller, backend) = makeController(current: hiDPI)
+        guard case .unavailable(let maxHere, let alternatives) = controller.applyRefresh(6000, to: externalID) else {
+            return XCTFail("HiDPI 1920 × 1080 에는 60Hz 가 없다")
+        }
+        XCTAssertEqual(maxHere, 3000)
+        XCTAssertTrue(alternatives.contains { $0.modeID == 31 })
+        XCTAssertTrue(backend.setCalls.isEmpty)
+    }
+
+    func testChoosingCurrentRateDoesNothingAndLowerRateApplies() {
+        let (controller, backend) = makeController(current: uhd30)
+        XCTAssertEqual(controller.applyRefresh(3000, to: externalID), .alreadyCurrent)
+        XCTAssertTrue(backend.setCalls.isEmpty)
+        XCTAssertEqual(controller.applyRefresh(2400, to: externalID), .apply(mode(12, 3840, 2160, hz: 24)))
+        XCTAssertEqual(backend.setCalls.map(\.0.modeID), [12])
+        controller.revert()
+    }
+
+    func testTransportParsingAndMatching() {
+        XCTAssertEqual(DisplayTransport(registryValue: ["Upstream": "DP", "Downstream": "HDMI"]),
+                       DisplayTransport(upstream: "DP", downstream: "HDMI"))
+        XCTAssertNil(DisplayTransport(registryValue: ["Upstream": "DP"]))
+        XCTAssertNil(DisplayTransport(registryValue: "DP"))
+        XCTAssertNil(DisplayTransport(registryValue: nil))
+        XCTAssertTrue(DisplayTransport(upstream: "DP", downstream: "HDMI").isDisplayPortToHDMI)
+        XCTAssertFalse(DisplayTransport(upstream: "DP", downstream: "DP").isDisplayPortToHDMI)
+
+        // 레지스트리의 "EDID UUID" 앞 8자리 = 제조사(25CE) + 제품 번호(0x3200 을 바이트 순서 뒤집어 0032).
+        let hdmi = DisplayTransport(upstream: "DP", downstream: "HDMI")
+        let entry = DisplayTransport.RegistryEntry(edidUUID: "25CE0032-0000-0000-211C-010380462778", transport: hdmi)
+        XCTAssertEqual(DisplayTransport.find(vendor: 0x25CE, model: 0x3200, in: [entry]), hdmi)
+        XCTAssertNil(DisplayTransport.find(vendor: 0x25CE, model: 0x0032, in: [entry]))
+        XCTAssertNil(DisplayTransport.find(vendor: 0x0610, model: 0x3200, in: [entry]))
+        XCTAssertNil(DisplayTransport.find(vendor: 0x25CE, model: 0x3200, in: []), "레지스트리에 없으면 모른다")
+        // 같은 모델이 둘인데 연결 방식이 다르면 어느 쪽인지 확실하지 않으므로 모른다.
+        let other = DisplayTransport.RegistryEntry(edidUUID: "25CE0032-0000-0000-0000-000000000000",
+                                                   transport: DisplayTransport(upstream: "DP", downstream: "DP"))
+        XCTAssertNil(DisplayTransport.find(vendor: 0x25CE, model: 0x3200, in: [entry, other]))
+        XCTAssertEqual(DisplayTransport.find(vendor: 0x25CE, model: 0x3200, in: [entry, entry]), hdmi)
+    }
+
+    func testHDMIAdapterAdviceOnlyWhenTopResolutionIsCapped() {
+        let modes = DisplayModeCatalog.merged(externalModes)
+        let hdmi = DisplayTransport(upstream: "DP", downstream: "HDMI")
+        XCTAssertTrue(DisplayModeCatalog.isLimitedByHDMIAdapter(modes, transport: hdmi))
+        XCTAssertFalse(DisplayModeCatalog.isLimitedByHDMIAdapter(modes, transport: nil), "연결 방식을 모르면 일반 안내만")
+        XCTAssertFalse(DisplayModeCatalog.isLimitedByHDMIAdapter(modes, transport: DisplayTransport(upstream: "DP", downstream: "DP")))
+        // 4K 에서도 60Hz 가 되면 어댑터 안내는 필요 없다.
+        let full = modes + [mode(13, 3840, 2160, hz: 60)]
+        XCTAssertFalse(DisplayModeCatalog.isLimitedByHDMIAdapter(full, transport: hdmi))
+        // 모든 해상도가 30Hz 이하면 어댑터 탓이라고 볼 근거가 없다.
+        XCTAssertFalse(DisplayModeCatalog.isLimitedByHDMIAdapter([uhd30, fhd30], transport: hdmi))
+    }
+
+    func testControllerReadsTransportForExternalDisplaysOnly() {
+        let backend = TransportBackend()
+        let controller = DisplayController(backend: backend)
+        controller.reload()
+        XCTAssertNil(controller.display(1)?.transport)
+        XCTAssertEqual(controller.display(2)?.transport, DisplayTransport(upstream: "DP", downstream: "HDMI"))
+        XCTAssertEqual(controller.display(2)?.isLimitedByHDMIAdapter, true)
+    }
+
+    /// 60Hz 를 고른 상태(지금 해상도에 없음)의 설정 화면이 좁은 폭에서도 창보다 넓어지지 않는다.
+    func testUnavailableRateSectionFitsNarrowWidth() {
+        let (controller, _) = makeController(current: uhd30)
+        let host = NSHostingController(rootView: DisplaySettingsView(controller: controller, wantedRates: [externalID: 6000]))
+        for width in [480.0, 640.0] {
+            XCTAssertLessThanOrEqual(host.sizeThatFits(in: CGSize(width: width, height: 4000)).width, width)
+        }
+    }
+}
+
+@MainActor
+private final class TransportBackend: DisplayBackend {
+    let demo = DemoDisplayBackend()
+    func activeDisplays() -> [(id: CGDirectDisplayID, name: String, isBuiltin: Bool, isMain: Bool)] { demo.activeDisplays() }
+    func modes(for display: CGDirectDisplayID) -> [DisplayMode] { demo.modes(for: display) }
+    func currentMode(for display: CGDirectDisplayID) -> DisplayMode? { demo.currentMode(for: display) }
+    func setMode(_ mode: DisplayMode, for display: CGDirectDisplayID, persistence: DisplayModePersistence) -> Bool { false }
+    func observeChanges(_ handler: (() -> Void)?) {}
+    /// 내장 화면에도 값을 돌려줘서 컨트롤러가 내장 화면은 묻지 않는지 본다.
+    func transport(for display: CGDirectDisplayID) -> DisplayTransport? { DisplayTransport(upstream: "DP", downstream: "HDMI") }
+}

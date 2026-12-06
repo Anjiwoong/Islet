@@ -57,7 +57,7 @@ Sources/
   Uninstaller/    앱 삭제
   KeepAwake/      잠자기 방지
   KeyboardClean/  키보드 청소
-  Display/        디스플레이별 해상도·HiDPI 전환 (공개 CoreGraphics API)
+  Display/        디스플레이별 해상도·주사율·HiDPI 전환 (공개 CoreGraphics API, 연결 방식은 IOKit 레지스트리 읽기)
 Tests/IsletTests/ 기능별 단위 테스트
 docs/             사용 안내서, 개발·릴리스 문서, README 이미지
 ```

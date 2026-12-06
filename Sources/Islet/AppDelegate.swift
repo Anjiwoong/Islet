@@ -227,6 +227,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Snapshot.render(SettingsRootView(features: features, router: router), size: CGSize(width: 880, height: 600),
                             name: "settings-\(page)", to: dir)
         }
+        // 디스플레이: 예시 외장 모니터(4K 30Hz)에서 60Hz 를 고른 상태 · 메뉴바 패널 디스플레이 영역 (모드는 바꾸지 않음).
+        Snapshot.render(DisplayFeature.snapshotSettingsView(), size: CGSize(width: 620, height: 900), name: "display-refresh-unavailable", to: dir)
+        Snapshot.render(DisplayFeature.snapshotQuickView().padding(14).frame(width: 320).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16)).fixedSize(),
+                        size: CGSize(width: 320, height: 130), name: "display-quick", to: dir, titled: false)
         // 첫 실행 안내: 환영 · 기능 소개 · 기록 선택 · 권한 · 완료.
         let onboardingModel = OnboardingModel()
         for (name, steps) in [("welcome", 0), ("feature", 1), ("recording", OnboardingContent.features.count + 1), ("permission", OnboardingContent.features.count + 2), ("done", onboardingModel.flow.steps.count - 1)] {
