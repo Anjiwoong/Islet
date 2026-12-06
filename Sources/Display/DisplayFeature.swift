@@ -115,19 +115,23 @@ struct DisplaySection: View {
             }
             .padding(.vertical, 2)
             if DisplayModeCatalog.hasBothKinds(display.modes) || rates.count > 1 {
-                HStack {
+                // 폼 안에서 이름표 달린 Picker 에 fixedSize 를 주면 폼 이름표 칸까지 이상적 폭에 들어가 페이지가 창보다 넓어진다.
+                // 이름표를 따로 두고 Picker 이름표는 숨긴다.
+                HStack(spacing: 8) {
                     if DisplayModeCatalog.hasBothKinds(display.modes) {
+                        Text("종류")
                         Picker("종류", selection: $filter) {
                             ForEach(DisplayModeFilter.allCases) { Text($0.title).tag($0) }
                         }
-                        .pickerStyle(.segmented).fixedSize()
+                        .pickerStyle(.segmented).labelsHidden().fixedSize()
                     }
-                    Spacer()
+                    Spacer(minLength: 8)
                     if rates.count > 1 {
+                        Text("주사율")
                         Picker("주사율", selection: Binding(get: { selectedRate ?? 0 }, set: { refresh = $0 })) {
                             ForEach(rates, id: \.self) { Text(DisplayMode.refreshText($0) ?? "알 수 없음").tag($0) }
                         }
-                        .fixedSize()
+                        .labelsHidden().fixedSize()
                     }
                 }
             }

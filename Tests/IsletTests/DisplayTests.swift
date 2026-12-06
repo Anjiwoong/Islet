@@ -1,5 +1,6 @@
 import XCTest
 import CoreGraphics
+import SwiftUI
 import IsletCore
 @testable import Display
 
@@ -258,5 +259,26 @@ final class DisplayControllerTests: XCTestCase {
     func testDisplayTileIsPanelAndNotchCandidate() {
         XCTAssertTrue(QuickTile.panelCandidates.contains(.display))
         XCTAssertTrue(QuickTile.notchCandidates.contains(.display))
+    }
+}
+
+@MainActor
+final class DisplaySettingsLayoutTests: XCTestCase {
+    /// 종류·주사율 고르기가 있어도 설정 페이지가 창 폭보다 넓어지지 않는다 (예전엔 최소 폭이 744pt 로 커져 사이드바가 밀렸다).
+    func testSettingsPageFitsNarrowWidth() {
+        let id: CGDirectDisplayID = 7
+        let current = mode(1, 1512, 982, scale: 2, hz: 120, flags: defaultFlag)
+        let backend = FakeBackend(displays: [(id, "내장 디스플레이", true, true)],
+                                  modes: [id: [current, mode(2, 1512, 982, scale: 2, hz: 60), mode(3, 3024, 1964, hz: 120, flags: nativeFlag),
+                                               mode(4, 1728, 1117, scale: 2, hz: 120)]],
+                                  current: [id: current])
+        let controller = DisplayController(backend: backend)
+        controller.reload()
+        XCTAssertTrue(DisplayModeCatalog.hasBothKinds(controller.displays[0].modes))
+        XCTAssertGreaterThan(DisplayModeCatalog.refreshRates(in: controller.displays[0].modes).count, 1)
+        let host = NSHostingController(rootView: DisplaySettingsView(controller: controller))
+        for width in [480.0, 640.0] {
+            XCTAssertLessThanOrEqual(host.sizeThatFits(in: CGSize(width: width, height: 3000)).width, width)
+        }
     }
 }
