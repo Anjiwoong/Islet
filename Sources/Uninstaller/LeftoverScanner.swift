@@ -1,16 +1,21 @@
 import Foundation
+import IsletCore
 
 /// 삭제 대상 앱의 식별 정보.
 public struct AppIdentity: Equatable, Sendable {
+    /// 실제 앱 번들 위치 (링크를 골랐으면 푼 경로 — 이것을 지운다).
     public var url: URL
+    /// 사용자가 고른 것이 앱을 가리키는 심볼릭 링크였으면 그 링크 (실제 앱과 함께 지울 후보).
+    public var linkURL: URL?
     public var bundleIdentifier: String?
     /// 이름 후보 (CFBundleName, CFBundleDisplayName, .app 파일 이름) — 중복 제거.
     public var names: [String]
     /// 실행 파일 이름 (CFBundleExecutable). 여러 앱이 같은 이름을 쓰기도 해서(예: 공통 런타임 이름) 따로 둔다.
     public var executableName: String?
 
-    public init(url: URL, bundleIdentifier: String?, names: [String], executableName: String? = nil) {
+    public init(url: URL, bundleIdentifier: String?, names: [String], executableName: String? = nil, linkURL: URL? = nil) {
         self.url = url
+        self.linkURL = linkURL
         self.bundleIdentifier = bundleIdentifier
         var seen = Set<String>()
         self.names = names
@@ -20,14 +25,20 @@ public struct AppIdentity: Equatable, Sendable {
         self.executableName = (exec?.isEmpty == false && !seen.contains(exec!.lowercased())) ? exec : nil
     }
 
+    /// 앱(또는 앱을 가리키는 링크)에서 만든다. 링크면 실제 위치로 풀어 그 번들을 대상으로 삼고 링크는 `linkURL` 에 둔다
+    /// (링크만 지우고 실제 앱이 남거나, 링크 이름만 보고 엉뚱한 것을 지우지 않게).
     public init?(appURL: URL) {
-        guard let bundle = Bundle(url: appURL) else { return nil }
+        let isLink = AppBundle.isSymbolicLink(appURL)
+        let target = isLink ? AppBundle.resolvedURL(appURL) : appURL
+        guard let bundle = Bundle(url: target) else { return nil }
         let info = bundle.infoDictionary ?? [:]
-        self.init(url: appURL, bundleIdentifier: bundle.bundleIdentifier, names: [
+        self.init(url: target, bundleIdentifier: bundle.bundleIdentifier, names: [
             info["CFBundleName"] as? String,
             info["CFBundleDisplayName"] as? String,
-            appURL.deletingPathExtension().lastPathComponent,
-        ].compactMap { $0 }, executableName: info["CFBundleExecutable"] as? String)
+            target.deletingPathExtension().lastPathComponent,
+            isLink ? appURL.deletingPathExtension().lastPathComponent : nil,
+        ].compactMap { $0 }, executableName: info["CFBundleExecutable"] as? String,
+                  linkURL: isLink ? appURL.standardizedFileURL : nil)
     }
 }
 
@@ -35,6 +46,8 @@ public struct AppIdentity: Equatable, Sendable {
 public struct Leftover: Identifiable, Hashable, Sendable {
     public enum Reason: String, Sendable {
         case appBundle = "앱 본체"
+        /// 앱 폴더에 있던, 실제 앱을 가리키는 심볼릭 링크.
+        case appLink = "앱을 가리키는 링크"
         /// 번들 ID 와 정확히 같은 이름 (com.foo.App, com.foo.App.plist, .savedState, TEAMID.com.foo.App 등).
         case bundleID = "번들 ID 일치"
         /// 번들 ID 로 시작하는 다른 이름 (com.foo.App.helper, com.foo.App.canary …). 같은 회사의 다른 앱일 수 있다.
@@ -88,6 +101,9 @@ public struct LeftoverScanner: Sendable {
     public func scan(_ app: AppIdentity) -> [Leftover] {
         var result = [Leftover(url: app.url, reason: .appBundle)]
         var seen: Set<String> = [app.url.standardizedFileURL.path]
+        if let link = app.linkURL, seen.insert(link.standardizedFileURL.path).inserted {
+            result.append(Leftover(url: link, reason: .appLink))
+        }
         let fm = FileManager.default
         for location in Self.locations {
             let dir = libraryURL.appendingPathComponent(location.path)
@@ -144,7 +160,7 @@ public struct LeftoverScanner: Sendable {
         return nil
     }
 
-    /// 파일·폴더의 디스크 사용량. 심볼릭 링크는 따라가지 않는다.
+    /// 파일·폴더의 디스크 사용량. 심볼릭 링크는 따라가지 않는다 (링크 자신은 0 — 링크인 앱은 실제 위치로 잴 것).
     public static func diskSize(of url: URL) -> Int64 {
         let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .isDirectoryKey, .isSymbolicLinkKey]
         guard let values = try? url.resourceValues(forKeys: keys) else { return 0 }
@@ -181,11 +197,12 @@ public enum UninstallPolicy {
     public static func refusal(for app: AppIdentity, isletBundleURL: URL = Bundle.main.bundleURL,
                                isletBundleID: String = "com.islet.app") -> Refusal? {
         guard app.url.pathExtension.lowercased() == "app" else { return .notAnApp }
-        let path = app.url.standardizedFileURL.resolvingSymlinksInPath().path
-        if app.bundleIdentifier == isletBundleID || path == isletBundleURL.standardizedFileURL.resolvingSymlinksInPath().path {
+        let path = AppBundle.resolvedURL(app.url).path
+        if app.bundleIdentifier == isletBundleID || path == AppBundle.resolvedURL(isletBundleURL).path {
             return .islet
         }
-        if path.hasPrefix("/System/") || app.bundleIdentifier?.lowercased().hasPrefix("com.apple.") == true {
+        // 링크를 풀면 /System 아래(Cryptex 의 Safari 등)인 앱도 시스템 앱이다.
+        if AppBundle.isSystemPath(path) || app.bundleIdentifier?.lowercased().hasPrefix("com.apple.") == true {
             return .systemApp
         }
         return nil

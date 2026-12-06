@@ -184,7 +184,7 @@ final class UninstallableAppsTests: XCTestCase {
         let installed = AppCatalog.scan(folders: [
             .init(url: root.appendingPathComponent("user"), isSystem: false),
             .init(url: root.appendingPathComponent("core"), isSystem: true),
-        ])
+        ], extraSystemApps: [])
         XCTAssertEqual(installed.count, 2)
         let list = UninstallableApps.make(from: installed, isListable: { self.listable($0) })
         XCTAssertEqual(list.map(\.name), ["Editor"])
@@ -226,5 +226,104 @@ final class UninstallableAppsTests: XCTestCase {
         XCTAssertEqual(UninstallableApps.filter(sample, query: "example.del", order: .name).map(\.name), ["Delta"])
         XCTAssertEqual(UninstallableApps.filter(sample, query: "gam", order: .size).map(\.name), ["Gamma"])
         XCTAssertTrue(UninstallableApps.filter(sample, query: "없는 앱", order: .name).isEmpty)
+    }
+}
+
+/// 관리자 권한(root 소유) 앱과 심볼릭 링크 앱.
+final class UninstallerLinkAndPermissionTests: XCTestCase {
+    let isletURL = URL(fileURLWithPath: "/Applications/Islet.app")
+    private let fm = FileManager.default
+    private var root: URL!
+
+    override func setUpWithError() throws {
+        root = fm.temporaryDirectory.appendingPathComponent("islet-links-\(UUID().uuidString)")
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws { try? fm.removeItem(at: root) }
+
+    private func makeApp(_ path: String, bid: String, name: String) throws -> URL {
+        let url = root.appendingPathComponent(path)
+        let contents = url.appendingPathComponent("Contents")
+        try fm.createDirectory(at: contents, withIntermediateDirectories: true)
+        let info: NSDictionary = ["CFBundleIdentifier": bid, "CFBundleName": name, "CFBundlePackageType": "APPL",
+                                  "CFBundleShortVersionString": "3.0"]
+        XCTAssertTrue(info.write(to: contents.appendingPathComponent("Info.plist"), atomically: true))
+        return url
+    }
+
+    /// 삭제는 `NSWorkspace.recycle`(사용자 권한)만 쓰고 관리자 권한을 요청하지 않는다.
+    /// 그래서 root 소유로 설치된 앱(App Store 앱이 흔히 그렇다)은 목록에 넣지 않는다 — 넣으면 고른 뒤 삭제가 실패한다.
+    func testRootOwnedAppsAreNotListedBecauseTrashDoesNotAskForAdmin() {
+        let store = InstalledApp(path: "/Applications/Store App.app", name: "Store App", bundleIdentifier: "com.example.store")
+        let mine = InstalledApp(path: "/Applications/Mine.app", name: "Mine", bundleIdentifier: "com.example.mine")
+        let rootOwned: Set<String> = [store.path]
+        let canTrash: (URL) -> Bool = { !rootOwned.contains($0.path) }
+        XCTAssertFalse(UninstallableApps.isListable(store, isletBundleURL: isletURL, canTrash: canTrash))
+        XCTAssertTrue(UninstallableApps.isListable(mine, isletBundleURL: isletURL, canTrash: canTrash))
+    }
+
+    func testListingChecksRealAppAndLink() throws {
+        let real = try makeApp("Shared/Client.app", bid: "com.example.client", name: "Client")
+        let link = root.appendingPathComponent("Applications/클라이언트.app")
+        try fm.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: link, withDestinationURL: real)
+        let installed = AppCatalog.scan(folders: [.init(url: link.deletingLastPathComponent(), isSystem: false)])
+        let app = try XCTUnwrap(installed.first)
+
+        var checked: [String] = []
+        XCTAssertTrue(UninstallableApps.isListable(app, isletBundleURL: isletURL, canTrash: { checked.append($0.path); return true }))
+        XCTAssertEqual(Set(checked), [AppBundle.resolvedURL(real).path, link.standardizedFileURL.path], "실제 앱과 링크 모두 옮길 수 있어야")
+        // 실제 앱을 옮길 수 없으면 (링크는 지울 수 있어도) 뺀다.
+        XCTAssertFalse(UninstallableApps.isListable(app, isletBundleURL: isletURL,
+                                                    canTrash: { $0.path != AppBundle.resolvedURL(real).path }))
+
+        let list = UninstallableApps.make(from: installed, isListable: { _ in true })
+        XCTAssertEqual(list.first?.path, link.standardizedFileURL.path)
+        XCTAssertEqual(list.first?.resolvedPath, AppBundle.resolvedURL(real).path)
+        XCTAssertEqual(list.first?.version, "3.0", "버전은 실제 번들에서 읽는다")
+        XCTAssertTrue(list.first?.isLink ?? false)
+    }
+
+    func testLinkToSystemAppIsNeverListed() throws {
+        let target = URL(fileURLWithPath: "/System/Applications/Calculator.app")
+        try XCTSkipUnless(fm.fileExists(atPath: target.path))
+        let link = root.appendingPathComponent("Fake.app")
+        try fm.createSymbolicLink(at: link, withDestinationURL: target)
+        // 번들 ID 가 com.apple 이 아니어도 실제 위치가 /System 이면 거절.
+        let app = InstalledApp(path: link.path, name: "Fake", bundleIdentifier: "com.example.fake",
+                               resolvedPath: AppBundle.resolvedURL(link).path)
+        XCTAssertFalse(UninstallableApps.isListable(app, isletBundleURL: isletURL, canTrash: { _ in true }))
+        let identity = try XCTUnwrap(AppIdentity(appURL: link))
+        XCTAssertEqual(UninstallPolicy.refusal(for: identity, isletBundleURL: isletURL), .systemApp)
+    }
+
+    func testChoosingLinkTargetsRealBundleAndOffersLink() throws {
+        let real = try makeApp("Shared/Client.app", bid: "com.example.client", name: "Client")
+        let link = root.appendingPathComponent("클라이언트.app")
+        try fm.createSymbolicLink(at: link, withDestinationURL: real)
+
+        let identity = try XCTUnwrap(AppIdentity(appURL: link))
+        XCTAssertEqual(identity.url.path, AppBundle.resolvedURL(real).path, "지울 대상은 링크가 아니라 실제 앱")
+        XCTAssertEqual(identity.linkURL?.path, link.standardizedFileURL.path)
+        XCTAssertNil(UninstallPolicy.refusal(for: identity, isletBundleURL: isletURL))
+
+        let library = root.appendingPathComponent("Library")
+        try fm.createDirectory(at: library.appendingPathComponent("Preferences"), withIntermediateDirectories: true)
+        fm.createFile(atPath: library.appendingPathComponent("Preferences/com.example.client.plist").path, contents: Data())
+        let found = LeftoverScanner(libraryURL: library).scan(identity)
+        XCTAssertEqual(found.first?.reason, .appBundle)
+        XCTAssertEqual(found.first?.url.path, identity.url.path)
+        XCTAssertEqual(found.filter { $0.reason == .appLink }.map(\.url.path), [link.standardizedFileURL.path])
+        XCTAssertTrue(found.first { $0.reason == .appLink }?.selectedByDefault ?? false, "링크도 함께 지운다")
+        XCTAssertGreaterThan(LeftoverScanner.diskSize(of: identity.url), 0, "크기는 실제 번들로 잰다")
+    }
+
+    func testPlainAppHasNoLink() throws {
+        let app = try makeApp("Plain.app", bid: "com.example.plain", name: "Plain")
+        let identity = try XCTUnwrap(AppIdentity(appURL: app))
+        XCTAssertNil(identity.linkURL)
+        XCTAssertEqual(identity.url, app)
+        XCTAssertFalse(LeftoverScanner(libraryURL: root.appendingPathComponent("NoLibrary")).scan(identity).contains { $0.reason == .appLink })
     }
 }

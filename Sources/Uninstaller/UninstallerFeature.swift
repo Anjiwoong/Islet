@@ -43,7 +43,7 @@ struct UninstallerView: View {
         .confirmationDialog("체크한 \(model.selected.count)개 항목을 휴지통으로 옮길까요?", isPresented: $confirming) {
             Button("휴지통으로 이동", role: .destructive) { model.moveSelectedToTrash() }
         } message: {
-            Text("합계 \(format(model.selectedSize)). 휴지통에서 되살릴 수 있습니다.")
+            Text(confirmationMessage)
         }
     }
 
@@ -54,6 +54,10 @@ struct UninstallerView: View {
                 Text(app.names.first ?? app.url.lastPathComponent).font(.headline)
                 Text(app.bundleIdentifier ?? "번들 ID 없음").font(.caption).foregroundStyle(.secondary)
                 Text(app.url.path).font(.caption).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                if let link = app.linkURL {
+                    Text("링크 \(displayPath(link)) 가 가리키는 앱입니다.")
+                        .font(.caption).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                }
             }
             Spacer()
             Button("다른 앱…") { chooseApp() }
@@ -116,6 +120,16 @@ struct UninstallerView: View {
                     .disabled(model.selected.isEmpty || model.isScanning || model.isTrashing || model.runningApp != nil)
             }
         }
+    }
+
+    /// 확인 창 문구: 합계와 함께, 실제로 지울 앱 본체·링크 경로를 보여 준다.
+    private var confirmationMessage: String {
+        var lines = ["합계 \(format(model.selectedSize)). 휴지통에서 되살릴 수 있습니다."]
+        if let app = model.app {
+            if model.selected.contains(app.url) { lines.append("앱 본체: \(displayPath(app.url))") }
+            if let link = app.linkURL, model.selected.contains(link) { lines.append("링크: \(displayPath(link))") }
+        }
+        return lines.joined(separator: "\n")
     }
 
     private func chooseApp() {
@@ -202,7 +216,8 @@ struct AppListView: View {
             Image(nsImage: NSWorkspace.shared.icon(forFile: app.path)).resizable().frame(width: 32, height: 32)
             VStack(alignment: .leading, spacing: 1) {
                 Text(app.name).lineLimit(1)
-                Text(app.version.map { "버전 \($0)" } ?? "버전 정보 없음").font(.caption).foregroundStyle(.secondary)
+                Text((app.version.map { "버전 \($0)" } ?? "버전 정보 없음") + (app.isLink ? " · 다른 위치를 가리키는 링크" : ""))
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
             Text(app.size.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "…")
@@ -211,7 +226,7 @@ struct AppListView: View {
         }
         .padding(.vertical, 2)
         .contentShape(Rectangle())
-        .help(app.path)
+        .help(app.isLink ? "\(app.path)\n→ \(app.resolvedPath)" : app.path)
     }
 
     private var summary: String {

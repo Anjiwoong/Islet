@@ -4,7 +4,10 @@ import IsletCore
 /// 앱 삭제 화면 목록의 한 줄.
 public struct UninstallableApp: Identifiable, Hashable, Sendable {
     public var id: String { path }
+    /// 앱 폴더에서 찾은 경로 (심볼릭 링크면 링크 자신).
     public let path: String
+    /// 링크를 푼 실제 번들 경로 (링크가 아니면 `path`).
+    public let resolvedPath: String
     public let name: String
     public let bundleIdentifier: String?
     /// CFBundleShortVersionString (없으면 CFBundleVersion).
@@ -12,8 +15,10 @@ public struct UninstallableApp: Identifiable, Hashable, Sendable {
     /// 앱 번들의 디스크 사용량(바이트). 계산 전이면 nil.
     public var size: Int64?
 
-    public init(path: String, name: String, bundleIdentifier: String?, version: String? = nil, size: Int64? = nil) {
+    public init(path: String, name: String, bundleIdentifier: String?, version: String? = nil, size: Int64? = nil,
+                resolvedPath: String? = nil) {
         self.path = path
+        self.resolvedPath = resolvedPath ?? path
         self.name = name
         self.bundleIdentifier = bundleIdentifier
         self.version = version
@@ -21,6 +26,8 @@ public struct UninstallableApp: Identifiable, Hashable, Sendable {
     }
 
     public var url: URL { URL(fileURLWithPath: path) }
+    public var resolvedURL: URL { URL(fileURLWithPath: resolvedPath) }
+    public var isLink: Bool { resolvedPath != path }
 }
 
 /// 삭제할 수 있는 앱 목록을 만드는 순수 로직 (거르기·검색·정렬 — 테스트 대상).
@@ -37,17 +44,20 @@ public enum UninstallableApps {
     }
 
     /// 목록에 보여도 되는 앱인지.
-    /// - 시스템 폴더에서 찾은 앱(`InstalledApp.isSystem`)은 뺀다.
+    /// - 시스템 폴더에서 찾은 앱, 링크를 풀면 /System 아래인 앱(`InstalledApp.isSystem`)은 뺀다.
     /// - 직접 골랐을 때 거절하는 앱(/System 아래, Apple 기본 앱 `com.apple.*`, Islet 자신)은 `UninstallPolicy` 그대로 뺀다.
-    /// - 지금 사용자 권한으로 휴지통에 옮길 수 없는 앱(`canTrash` 가 false)은 뺀다.
+    /// - 지금 사용자 권한으로 휴지통에 옮길 수 없는 앱(`canTrash` 가 false)은 뺀다. 링크인 앱은 실제 앱과 링크를 모두 본다.
+    ///   삭제는 `NSWorkspace.recycle` 로 사용자 권한 안에서만 하고 관리자 권한을 요청하지 않으므로, 관리자 권한으로 설치된
+    ///   (root 소유) 앱 — App Store 로 받은 앱이 흔히 그렇다 — 은 목록에 넣어도 지울 수 없어 뺀다.
     public static func isListable(_ app: InstalledApp,
                                   isletBundleURL: URL = Bundle.main.bundleURL,
                                   isletBundleID: String = "com.islet.app",
                                   canTrash: (URL) -> Bool = canTrashWithCurrentUser) -> Bool {
         if app.isSystem { return false }
-        let identity = AppIdentity(url: app.url, bundleIdentifier: app.bundleIdentifier, names: [app.name])
+        let identity = AppIdentity(url: app.resolvedURL, bundleIdentifier: app.bundleIdentifier, names: [app.name],
+                                   linkURL: app.isLink ? app.url : nil)
         if UninstallPolicy.refusal(for: identity, isletBundleURL: isletBundleURL, isletBundleID: isletBundleID) != nil { return false }
-        return canTrash(app.url)
+        return canTrash(app.resolvedURL) && (!app.isLink || canTrash(app.url))
     }
 
     /// 앱 번들을 지금 사용자 권한으로 옮길 수 있는지.
@@ -93,9 +103,10 @@ public enum UninstallableApps {
                             isListable: (InstalledApp) -> Bool = { isListable($0) }) -> [UninstallableApp] {
         let old = Dictionary(previous.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
         return installed.filter(isListable).map { app in
-            let v = version(app.url)
-            let size = old[app.path].flatMap { $0.version == v ? $0.size : nil }
-            return UninstallableApp(path: app.path, name: app.name, bundleIdentifier: app.bundleIdentifier, version: v, size: size)
+            let v = version(app.resolvedURL)
+            let size = old[app.path].flatMap { $0.version == v && $0.resolvedPath == app.resolvedPath ? $0.size : nil }
+            return UninstallableApp(path: app.path, name: app.name, bundleIdentifier: app.bundleIdentifier, version: v, size: size,
+                                    resolvedPath: app.resolvedPath)
         }
     }
 

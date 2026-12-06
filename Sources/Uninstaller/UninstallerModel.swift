@@ -59,7 +59,14 @@ final class UninstallerModel: ObservableObject {
             guard let self, !Task.isCancelled else { return }
             self.leftovers = found
             // 다른 앱 데이터일 수 있는 항목(번들 ID 로 시작·실행 파일 이름 일치)은 기본으로 체크하지 않는다.
-            self.selected = Set(found.filter(\.selectedByDefault).map(\.url))
+            var selected = Set(found.filter(\.selectedByDefault).map(\.url))
+            // 관리자 권한으로 설치된 앱(App Store 앱 등)은 사용자 권한으로 옮길 수 없다 — 관련 파일만 정리하게 둔다.
+            if !UninstallableApps.canTrashWithCurrentUser(app.url) {
+                selected.remove(app.url)
+                if let link = app.linkURL { selected.remove(link) }
+                self.message = "이 앱은 관리자 권한으로 설치돼 있어 여기서 휴지통으로 옮길 수 없습니다. 앱 본체는 Finder 에서 지우고, 여기서는 관련 파일만 정리하세요."
+            }
+            self.selected = selected
             self.isScanning = false
             // 용량은 하나씩 백그라운드에서 계산해 채운다.
             for item in found {
