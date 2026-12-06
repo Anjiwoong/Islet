@@ -38,6 +38,7 @@ public final class DisplayFeature: IsletFeature {
         // 확인을 기다리는 중에 종료하면 원래 모드로 돌려 놓는다.
         controller.revert()
         controller.stopObserving()
+        summary = nil
     }
 
     public func makeSettingsView() -> AnyView {

@@ -10,6 +10,9 @@ private final class FakeBackend: DisplayBackend {
     var modes: [CGDirectDisplayID: [DisplayMode]]
     var current: [CGDirectDisplayID: DisplayMode]
     var setCalls: [(DisplayMode, CGDirectDisplayID)] = []
+    var persistences: [DisplayModePersistence] = []
+    /// 시스템 설정에 저장된 모드 (`.permanent` 로 바꿀 때만 바뀜).
+    var saved: [CGDirectDisplayID: DisplayMode] = [:]
     var failSet = false
 
     init(displays: [(id: CGDirectDisplayID, name: String, isBuiltin: Bool, isMain: Bool)],
@@ -22,10 +25,12 @@ private final class FakeBackend: DisplayBackend {
     func activeDisplays() -> [(id: CGDirectDisplayID, name: String, isBuiltin: Bool, isMain: Bool)] { displays }
     func modes(for display: CGDirectDisplayID) -> [DisplayMode] { modes[display] ?? [] }
     func currentMode(for display: CGDirectDisplayID) -> DisplayMode? { current[display] }
-    func setMode(_ mode: DisplayMode, for display: CGDirectDisplayID) -> Bool {
+    func setMode(_ mode: DisplayMode, for display: CGDirectDisplayID, persistence: DisplayModePersistence) -> Bool {
         setCalls.append((mode, display))
+        persistences.append(persistence)
         guard !failSet else { return false }
         current[display] = mode
+        if persistence == .permanent { saved[display] = mode }
         return true
     }
     func observeChanges(_ handler: (() -> Void)?) {}
@@ -148,10 +153,14 @@ final class DisplayControllerTests: XCTestCase {
         XCTAssertEqual(controller.pending?.applied.modeID, 11)
         XCTAssertEqual(controller.display(builtinID)?.current?.modeID, 11)
 
+        XCTAssertNil(backend.saved[builtinID], "확인 전에는 저장하지 않는다 (강제 종료돼도 저장된 모드는 그대로)")
+        XCTAssertEqual(backend.persistences, [.session])
+
         controller.keep()
         XCTAssertNil(controller.pending)
         XCTAssertEqual(backend.current[builtinID]?.modeID, 11)
-        XCTAssertEqual(backend.setCalls.count, 1)
+        XCTAssertEqual(backend.saved[builtinID]?.modeID, 11, "'유지' 를 누르면 저장한다")
+        XCTAssertEqual(backend.persistences, [.session, .permanent])
         XCTAssertEqual(shown.count, 2)
         XCTAssertNil(shown.last ?? nil)
     }
@@ -165,6 +174,19 @@ final class DisplayControllerTests: XCTestCase {
         XCTAssertNil(controller.pending)
         XCTAssertEqual(backend.current[builtinID]?.modeID, 10)
         XCTAssertEqual(backend.setCalls.map(\.0.modeID), [11, 10])
+        XCTAssertEqual(backend.persistences, [.session, .session])
+        XCTAssertTrue(backend.saved.isEmpty, "되돌릴 때도 저장된 모드는 건드리지 않는다")
+    }
+
+    func testFailedKeepReportsError() {
+        let backend = makeBackend()
+        let controller = DisplayController(backend: backend, confirmTimeout: 60)
+        controller.reload()
+        controller.apply(larger, to: builtinID)
+        backend.failSet = true
+        controller.keep()
+        XCTAssertNil(controller.pending)
+        XCTAssertNotNil(controller.lastError)
     }
 
     func testTimeoutRevertsAutomatically() async throws {
@@ -176,6 +198,7 @@ final class DisplayControllerTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(600))
         XCTAssertNil(controller.pending)
         XCTAssertEqual(backend.current[builtinID]?.modeID, 10)
+        XCTAssertTrue(backend.saved.isEmpty)
     }
 
     func testPendingDeadlineAndRemaining() {
@@ -216,6 +239,7 @@ final class DisplayControllerTests: XCTestCase {
         controller.apply(mode(21, 1920, 1080), to: externalID)
         XCTAssertEqual(controller.pending?.displayID, externalID)
         XCTAssertEqual(backend.current[builtinID]?.modeID, 11, "앞선 변경은 유지로 정해진다")
+        XCTAssertEqual(backend.saved[builtinID]?.modeID, 11)
         controller.revert()
         XCTAssertEqual(backend.current[externalID]?.modeID, 20)
     }

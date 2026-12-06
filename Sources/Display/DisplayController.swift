@@ -34,9 +34,18 @@ public protocol DisplayBackend: AnyObject {
     func modes(for display: CGDirectDisplayID) -> [DisplayMode]
     func currentMode(for display: CGDirectDisplayID) -> DisplayMode?
     /// 모드를 바꾼다. 성공하면 true.
-    func setMode(_ mode: DisplayMode, for display: CGDirectDisplayID) -> Bool
+    /// `.session` 은 로그아웃·재시동하면 저장된 모드로 돌아가고, `.permanent` 는 시스템 설정에 저장한다.
+    func setMode(_ mode: DisplayMode, for display: CGDirectDisplayID, persistence: DisplayModePersistence) -> Bool
     /// 디스플레이 연결·해제·모드 변경을 알려 줄 콜백 등록 (nil 이면 해제).
     func observeChanges(_ handler: (() -> Void)?)
+}
+
+/// 모드 변경을 어디까지 남길지.
+public enum DisplayModePersistence: Sendable {
+    /// 이번 로그인 동안만 (확인을 기다리는 동안 — 앱이 강제 종료돼도 재시동·로그아웃하면 저장된 모드로 돌아온다).
+    case session
+    /// 시스템 설정에 저장 ('유지' 를 눌렀을 때).
+    case permanent
 }
 
 /// 바꾼 뒤 '유지/되돌리기' 를 기다리는 변경.
@@ -51,6 +60,9 @@ public struct PendingModeChange: Equatable, Sendable {
 }
 
 /// 디스플레이별 해상도·HiDPI 전환. 바꾼 뒤 정해진 시간 안에 '유지' 를 누르지 않으면 원래 모드로 돌아간다.
+///
+/// 확인을 기다리는 동안은 이번 로그인 동안만(`.session`) 적용하고, '유지' 를 눌러야 시스템 설정에 저장(`.permanent`)한다.
+/// 그래서 기다리는 중에 앱이 강제 종료돼도 저장된 모드는 그대로이고, 재시동·로그아웃하면 원래 모드로 돌아온다.
 @MainActor
 public final class DisplayController: ObservableObject {
     /// 응답이 없을 때 되돌리기까지 기다리는 시간.
@@ -146,7 +158,7 @@ public final class DisplayController: ObservableObject {
             return false
         }
         guard mode.modeID != previous.modeID else { return true }
-        guard backend.setMode(mode, for: displayID) else {
+        guard backend.setMode(mode, for: displayID, persistence: .session) else {
             lastError = "\(display.name) 의 해상도를 바꾸지 못했습니다."
             IsletLog.display.error("모드 변경 실패: \(display.name, privacy: .public) → \(mode.summary, privacy: .public)")
             reload()
@@ -168,10 +180,16 @@ public final class DisplayController: ObservableObject {
         return true
     }
 
-    /// 바꾼 모드를 유지한다.
+    /// 바꾼 모드를 유지한다 (시스템 설정에 저장).
     public func keep() {
-        guard pending != nil else { return }
+        guard let change = pending else { return }
         finishPending()
+        let target = DisplayModeCatalog.find(change.applied, in: backend.modes(for: change.displayID)) ?? change.applied
+        if !backend.setMode(target, for: change.displayID, persistence: .permanent) {
+            lastError = "\(change.displayName) 의 해상도를 저장하지 못했습니다. 다시 로그인하면 원래 해상도로 돌아갑니다."
+            IsletLog.display.error("모드 저장 실패: \(change.displayName, privacy: .public)")
+        }
+        reload()
     }
 
     /// 원래 모드로 되돌린다 (시간 초과 때도 이 경로).
@@ -180,7 +198,8 @@ public final class DisplayController: ObservableObject {
         finishPending()
         let original = backend.modes(for: change.displayID)
         let target = DisplayModeCatalog.find(change.previous, in: original) ?? change.previous
-        if !backend.setMode(target, for: change.displayID) {
+        // 저장된 모드는 바꾸지 않았으므로 이번 로그인 동안만 되돌리면 된다.
+        if !backend.setMode(target, for: change.displayID, persistence: .session) {
             lastError = "\(change.displayName) 을 원래 해상도로 되돌리지 못했습니다."
             IsletLog.display.error("되돌리기 실패: \(change.displayName, privacy: .public)")
         }
@@ -245,7 +264,7 @@ final class CGDisplayBackend: DisplayBackend {
         CGDisplayCopyDisplayMode(display).map(Self.value)
     }
 
-    func setMode(_ mode: DisplayMode, for display: CGDirectDisplayID) -> Bool {
+    func setMode(_ mode: DisplayMode, for display: CGDirectDisplayID, persistence: DisplayModePersistence) -> Bool {
         let all = cgModes(for: display)
         guard let target = all.first(where: { $0.ioDisplayModeID == mode.modeID })
                 ?? all.first(where: { Self.value($0).key == mode.key }) else { return false }
@@ -255,7 +274,8 @@ final class CGDisplayBackend: DisplayBackend {
             CGCancelDisplayConfiguration(config)
             return false
         }
-        return CGCompleteDisplayConfiguration(config, .permanently) == .success
+        // .forAppOnly 는 앱이 끝나면 되돌아가지만 '유지' 뒤 저장한 모드와 섞일 수 있어 쓰지 않는다.
+        return CGCompleteDisplayConfiguration(config, persistence == .permanent ? .permanently : .forSession) == .success
     }
 
     func observeChanges(_ handler: (() -> Void)?) {
