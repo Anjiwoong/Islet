@@ -16,4 +16,5 @@ public enum IsletLog {
     public static let inputSource = Logger(subsystem: subsystem, category: "InputSource")
     public static let menuBar = Logger(subsystem: subsystem, category: "MenuBar")
     public static let color = Logger(subsystem: subsystem, category: "Color")
+    public static let apps = Logger(subsystem: subsystem, category: "Apps")
 }

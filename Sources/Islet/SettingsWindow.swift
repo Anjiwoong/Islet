@@ -38,6 +38,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     func show(page: String? = nil) {
         if let page { router.selection = page }
+        // 창이 닫혀 있는 동안 설치·삭제한 앱도 바로 보이게 (바뀐 게 없으면 화면은 그대로).
+        AppCatalogMonitor.shared.refresh()
         if !observing {
             observing = true
             PermissionMonitor.shared.beginObserving()
