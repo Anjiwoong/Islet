@@ -45,7 +45,18 @@ enum IslandNotice {
         event.imagePath != nil ? (size * 1.6).rounded() : size
     }
 
-    static func mode(for event: IsletEvent, collapsedHeight h: CGFloat) -> IslandGeometry.Mode {
+    /// 다른 앱 알림은 아래로 펼쳐지는 카드, 나머지(볼륨·입력기 등)는 노치 높이 그대로의 날개.
+    static func mode(for event: IsletEvent, geometry: IslandGeometry, textScale: CGFloat = 1) -> IslandGeometry.Mode {
+        if usesCard(event) {
+            return .card(height: IslandNoticeLayout(event: event, geometry: geometry, scale: textScale).height)
+        }
+        return wingMode(for: event, collapsedHeight: geometry.collapsedHeight)
+    }
+
+    /// 카드로 보여 줄 이벤트인지 (다른 앱 알림).
+    static func usesCard(_ event: IsletEvent) -> Bool { event.kind == .appNotification }
+
+    static func wingMode(for event: IsletEvent, collapsedHeight h: CGFloat) -> IslandGeometry.Mode {
         let p = parts(for: event)
         let left = iconWidth(for: event, size: iconSize(collapsedHeight: h)) + (p.left.map { 6 + textWidth($0, label: true) } ?? 0)
         let right: CGFloat = p.progress != nil ? progressWidth + 6 + 26 : (p.right.map { textWidth($0, label: p.left == nil) } ?? 0)
@@ -58,6 +69,17 @@ enum IslandNotice {
 @MainActor
 enum IslandAppIcons {
     private static var cache: [String: NSImage] = [:]
+    private static var names: [String: String] = [:]
+
+    /// 번들 ID → 앱 표시 이름 (모르면 nil).
+    static func name(for bundleIdentifier: String) -> String? {
+        if let cached = names[bundleIdentifier] { return cached }
+        let name = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).first?.localizedName
+            ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier).map(AppCatalog.displayName)
+        if names.count > 64 { names.removeAll() }
+        if let name { names[bundleIdentifier] = name }
+        return name
+    }
 
     static func icon(for bundleIdentifier: String) -> NSImage? {
         if let cached = cache[bundleIdentifier] { return cached }

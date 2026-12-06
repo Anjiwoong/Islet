@@ -111,6 +111,8 @@ final class IslandWindowController {
     private(set) var isPinned = false
     /// 알림을 눌렀을 때 그 앱 열기 (관리자가 연결).
     var onOpenApp: ((String) -> Void)?
+    /// 알림 카드의 닫기 버튼 (관리자가 모든 화면의 카드를 접는다).
+    var onDismissNotice: (() -> Void)?
     /// 노치에 파일을 놓았을 때 (관리자가 보관함에 넣는다). 넣은 개수.
     var onDropFiles: (([URL]) -> Int)?
     /// 마우스가 이 창에 들어오거나 움직이거나 나갔을 때 (관리자가 올림 펼치기를 판단).
@@ -147,6 +149,7 @@ final class IslandWindowController {
         panel.contentView = hostingView
         model.onTap = { [weak self] in self?.tapped() }
         model.onShelveFiles = { [weak self] urls in self?.onDropFiles?(urls) ?? 0 }
+        model.onDismissNotice = { [weak self] in self?.onDismissNotice?() }
         hostingView.onDragEntered = { [weak self] in self?.dragEntered() }
         hostingView.onDragExited = { [weak self] in self?.dragExited() }
         hostingView.onDropFiles = { [weak self] urls in self?.dropFiles(urls) ?? false }
@@ -203,7 +206,11 @@ final class IslandWindowController {
         // 펼친 패널 둘레의 화면 버튼과 그 이름표가 들어갈 자리까지 (아래·양옆).
         let ring = IslandGeometry.ringBand + 26
         let expandedWithRing = CGRect(x: expanded.minX - ring, y: expanded.minY - ring, width: expanded.width + ring * 2, height: expanded.height + ring)
-        var frame = expandedWithRing.union(notification).insetBy(dx: -8, dy: -8)
+        // 가장 큰 알림 카드(큰 글자 · 본문 3줄 · 뒷장)와 그 그림자까지.
+        let card = g.frame(for: .card(height: IslandNoticeLayout(geometry: g, title: "가", body: String(repeating: "가나다라 ", count: 80),
+                                                                    hasThumbnail: true, scale: 1.6).height))
+        let cardShadow = CGRect(x: card.minX - 28, y: card.minY - 40, width: card.width + 56, height: card.height + 40)
+        var frame = expandedWithRing.union(notification).union(cardShadow).insetBy(dx: -8, dy: -8)
         // 내용은 창 가운데를 기준으로 그리므로(비대칭 날개는 offset), 창을 화면 가운데 기준 좌우 대칭으로 넓힌다.
         let half = max(g.screenFrame.midX - frame.minX, frame.maxX - g.screenFrame.midX)
         frame.origin.x = (g.screenFrame.midX - half).rounded(.down)
@@ -294,15 +301,26 @@ final class IslandWindowController {
         }
     }
 
-    func show(_ event: IsletEvent) {
+    /// - Parameter stacked: 알림 카드가 떠 있는 동안 더 들어온 알림 수 (카드 아래 뒷장 · '+N').
+    func show(_ event: IsletEvent, stacked: Int = 0) {
         guard displayState.canShowEvent else { return }
         model.event = event
-        model.mode = IslandNotice.mode(for: event, collapsedHeight: model.geometry.collapsedHeight)
+        model.noticeStack = IslandNotice.usesCard(event) ? stacked : 0
+        if !IslandNotice.usesCard(event) { model.isNoticeHovered = false }
+        model.mode = IslandNotice.mode(for: event, geometry: model.geometry, textScale: model.textScale)
         applyVisibility()
+    }
+
+    /// 알림 카드 위에 마우스가 있는지 (닫기 버튼 표시).
+    func setNoticeHovered(_ hovered: Bool) {
+        let value = hovered && model.mode.isCard
+        if model.isNoticeHovered != value { model.isNoticeHovered = value }
     }
 
     func endNotification() {
         guard model.mode.isNotification else { return }
+        model.isNoticeHovered = false
+        model.noticeStack = 0
         restoreMode()
         if eventsOnly {
             // 접히는 애니메이션이 끝난 뒤 숨긴다.
@@ -368,6 +386,12 @@ final class IslandManager {
     private var notificationWork: DispatchWorkItem?
     private var hoverWork: [String: DispatchWorkItem] = [:]
     private var currentEvent: IsletEvent?
+    /// 지금 떠 있는 이벤트가 접힐 시각 (알림 카드에 마우스를 올리면 멈췄다가 이어 간다).
+    private var notificationDeadline: Date?
+    /// 마우스를 올려 멈춘 동안 남아 있던 표시 시간.
+    private var pausedRemaining: TimeInterval?
+    /// 알림 카드가 떠 있는 동안 더 들어온 다른 앱 알림 수.
+    private var noticeStack = 0
     /// 날개를 띄울 수 있는 상태(전체 화면 숨김·펼침)가 바뀌었을 수 있을 때 (볼륨·밝기 키 가로채기가 다시 판단).
     var onShowabilityChange: (() -> Void)?
     private var modeObservers: [String: AnyCancellable] = [:]
@@ -406,9 +430,37 @@ final class IslandManager {
     private func openApp(_ bundleIdentifier: String) {
         onOpenApp?(bundleIdentifier)
         // 연 뒤에는 날개를 접는다.
-        notificationWork?.cancel()
+        endNotifications()
+    }
+
+    /// 떠 있는 날개·알림 카드를 모두 접는다 (시간이 다 됐거나, 닫기·열기를 눌렀을 때).
+    private func endNotifications() {
+        notificationWork?.cancel(); notificationWork = nil
+        notificationDeadline = nil
+        pausedRemaining = nil
+        noticeStack = 0
         controllers.values.forEach { $0.endNotification() }
         currentEvent = nil
+    }
+
+    private func scheduleEnd(after delay: TimeInterval) {
+        notificationWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.endNotifications() }
+        notificationWork = work
+        notificationDeadline = Date().addingTimeInterval(delay)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// 알림 카드에 마우스를 올리면 사라지는 타이머를 멈추고, 내리면 남은 시간(최소 2초) 뒤에 접는다.
+    private func setNoticeHovered(_ hovered: Bool) {
+        if hovered {
+            guard pausedRemaining == nil, let deadline = notificationDeadline else { return }
+            notificationWork?.cancel(); notificationWork = nil
+            pausedRemaining = max(0, deadline.timeIntervalSinceNow)
+        } else if let remaining = pausedRemaining {
+            pausedRemaining = nil
+            scheduleEnd(after: IslandNoticeTimer.resumeDelay(remaining: remaining))
+        }
     }
 
     func start() {
@@ -546,6 +598,7 @@ final class IslandManager {
                 let controller = IslandWindowController(screen: screen, placement: settings.values.placement, nowPlaying: nowPlaying, inbox: inbox, shelf: shelf,
                                                         screenshots: screenshots, downloads: downloads)
                 controller.onOpenApp = { [weak self] bid in self?.openApp(bid) }
+                controller.onDismissNotice = { [weak self] in self?.endNotifications() }
                 controller.onDropFiles = { [weak self] urls in self?.store(urls) ?? 0 }
                 controller.onMouseActivity = { [weak self] in self?.updateHover() }
                 controllers[screen.id] = controller
@@ -609,15 +662,20 @@ final class IslandManager {
     func show(_ event: IsletEvent) {
         guard settings.shows(event.kind) else { return }
         if event.kind == .music && !settings.values.showMusic { return }
+        // 알림 카드가 떠 있는 동안 또 알림이 오면 새 알림으로 바꾸고 쌓인 수를 늘린다.
+        noticeStack = IslandNotice.usesCard(event) && currentEvent.map(IslandNotice.usesCard) == true ? noticeStack + 1 : 0
         currentEvent = event
-        controllers.values.forEach { $0.show(event) }
-        notificationWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            self?.controllers.values.forEach { $0.endNotification() }
-            self?.currentEvent = nil
+        controllers.values.forEach { $0.show(event, stacked: noticeStack) }
+        let duration = event.duration ?? 2.2
+        if pausedRemaining != nil && IslandNotice.usesCard(event) {
+            // 마우스를 올려 둔 채라면 계속 멈춰 두고, 내리면 새 알림의 표시 시간만큼.
+            pausedRemaining = duration
+            notificationWork?.cancel(); notificationWork = nil
+        } else {
+            pausedRemaining = nil
+            scheduleEnd(after: duration)
         }
-        notificationWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + (event.duration ?? 2.2), execute: work)
+        updateHover()
     }
 
     private func updateFullscreen() {
@@ -649,9 +707,18 @@ final class IslandManager {
     private func updateHover() {
         let point = NSEvent.mouseLocation
         var states: [IslandHover.State] = []
-        for controller in controllers.values where !controller.eventsOnly {
-            let state = IslandHover.State(inside: controller.shapeFrame.insetBy(dx: -4, dy: -4).contains(point),
-                                          isExpanded: controller.isExpanded, isPinned: controller.isPinned)
+        var noticeHovered = false
+        for controller in controllers.values {
+            let inside = controller.shapeFrame.insetBy(dx: -4, dy: -4).contains(point)
+            let isCard = controller.model.mode.isCard
+            // 알림 카드는 올림 펼치기 설정과 상관없이 올려 둔 동안 멈춘다 (이벤트 전용 화면 포함).
+            controller.setNoticeHovered(inside && isCard)
+            if inside && isCard { noticeHovered = true }
+            guard !controller.eventsOnly else {
+                if isCard { states.append(IslandHover.State(inside: inside, isExpanded: false, isPinned: false, isCard: true)) }
+                continue
+            }
+            let state = IslandHover.State(inside: inside, isExpanded: controller.isExpanded, isPinned: controller.isPinned, isCard: isCard)
             states.append(state)
             guard settings.values.expandOnHover else { continue }
             let id = controller.screenID
@@ -661,7 +728,9 @@ final class IslandManager {
             case .none: hoverWork.removeValue(forKey: id)?.cancel()
             }
         }
-        if settings.values.expandOnHover && IslandHover.needsTracking(states, pendingWork: !hoverWork.isEmpty) {
+        setNoticeHovered(noticeHovered)
+        let cardTracking = states.contains { $0.isCard && $0.inside }
+        if (settings.values.expandOnHover || cardTracking) && IslandHover.needsTracking(states, pendingWork: !hoverWork.isEmpty) {
             startHoverTimer()
         } else {
             stopHoverTimer()
@@ -780,11 +849,14 @@ enum IslandHover {
         var inside: Bool
         var isExpanded: Bool
         var isPinned: Bool
+        /// 다른 앱 알림 카드가 떠 있다 (올려도 펼치지 않고 사라지는 타이머만 멈춘다).
+        var isCard = false
     }
 
     enum Action: Equatable { case expand, collapse, none }
 
     static func action(for state: State) -> Action {
+        if state.isCard { return .none }
         if state.inside && !state.isExpanded { return .expand }
         if !state.inside && state.isExpanded && !state.isPinned { return .collapse }
         return .none

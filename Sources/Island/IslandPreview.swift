@@ -119,7 +119,7 @@ struct IslandLayoutPreview: View {
             model.mode = .collapsed(hasActivity: model.hasCollapsedActivity)
         case .notification:
             model.event = sampleEvent
-            model.mode = IslandNotice.mode(for: sampleEvent, collapsedHeight: Self.geometry.collapsedHeight)
+            model.mode = IslandNotice.mode(for: sampleEvent, geometry: Self.geometry)
         case .tab(let tab):
             model.event = nil
             model.tab = tab

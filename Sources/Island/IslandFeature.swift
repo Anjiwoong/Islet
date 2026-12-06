@@ -449,7 +449,7 @@ public extension IslandFeature {
             model.mode = .collapsed(hasActivity: model.hasCollapsedActivity)
         } else if let event {
             model.event = event
-            model.mode = IslandNotice.mode(for: event, collapsedHeight: geometry.collapsedHeight)
+            model.mode = IslandNotice.mode(for: event, geometry: geometry)
         } else {
             model.mode = .expanded
             model.tab = tab ?? .tools
