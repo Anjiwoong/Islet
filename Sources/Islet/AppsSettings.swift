@@ -37,25 +37,24 @@ final class AppsModel: ObservableObject {
     @Published var selection: String?
     /// 밖에서 앱을 골랐을 때 목록을 그 줄까지 스크롤하기 위한 요청.
     @Published var scrollRequest: String?
-    private var loaded = false
+    private var observation: AppCatalogObservation?
 
     init(launcher: LauncherStore, inputSource: InputSourceStore) {
         self.launcher = launcher
         self.inputSource = inputSource
     }
 
+    /// 처음 보일 때 공용 앱 목록을 받기 시작한다 (앱을 설치·삭제하면 알아서 다시 받음).
+    /// 이미 받고 있으면 한 번 다시 훑어 달라고만 한다 (설정 창이 다시 보일 때).
     func loadIfNeeded() {
-        guard !loaded else { return }
-        reload()
-    }
-
-    func reload() {
-        loaded = true
+        guard observation == nil else {
+            AppCatalogMonitor.shared.refresh()
+            return
+        }
         isLoading = true
-        Task {
-            let apps = await Task.detached(priority: .userInitiated) { AppCatalog.scan() }.value
-            installed = apps
-            isLoading = false
+        observation = AppCatalogMonitor.shared.observe { [weak self] apps in
+            self?.installed = apps
+            self?.isLoading = false
         }
     }
 

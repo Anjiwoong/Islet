@@ -49,29 +49,49 @@ public enum AppCatalog {
         ]
     }
 
+    /// 앱 폴더 밖에 있지만 사용자가 직접 쓰는 시스템 앱 (허용 목록, 모두 시스템 앱으로 표시).
+    /// /System/Library/CoreServices 에는 사용자에게 보이면 안 되는 내부 앱이 많아 폴더를 통째로 훑지 않고 하나씩 더한다.
+    static let extraSystemApps: [URL] = [
+        URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app"),
+    ]
+
     /// 폴더를 훑는다 (앱이 아닌 하위 폴더는 2단계까지: /Applications/Utilities, 'Adobe …/' 등).
+    /// 폴더 밖의 허용 목록 시스템 앱(Finder 등)도 더한다.
     /// 같은 번들 ID 가 여러 곳에 있으면 먼저 찾은 것(사용자 폴더 우선)만 남긴다. 이름순 정렬.
     public static func scan(folders: [Folder] = defaultFolders, fileManager: FileManager = .default) -> [InstalledApp] {
+        scan(folders: folders, extraSystemApps: extraSystemApps, fileManager: fileManager)
+    }
+
+    static func scan(folders: [Folder], extraSystemApps: [URL], fileManager: FileManager = .default) -> [InstalledApp] {
         var result: [InstalledApp] = []
         var seenBIDs = Set<String>()
         var seenPaths = Set<String>()
+
+        func add(_ item: URL, isSystem: Bool) {
+            let path = item.standardizedFileURL.path
+            guard seenPaths.insert(path).inserted else { return }
+            let bid = AppBundle.bundleIdentifier(at: item)
+            if let bid, !seenBIDs.insert(bid).inserted { return }
+            result.append(InstalledApp(path: path, name: displayName(item), bundleIdentifier: bid, isSystem: isSystem))
+        }
 
         func visit(_ dir: URL, depth: Int, isSystem: Bool) {
             guard let items = try? fileManager.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey],
                                                                    options: [.skipsHiddenFiles]) else { return }
             for item in items {
                 if item.pathExtension == "app" {
-                    let path = item.standardizedFileURL.path
-                    guard seenPaths.insert(path).inserted else { continue }
-                    let bid = AppBundle.bundleIdentifier(at: item)
-                    if let bid, !seenBIDs.insert(bid).inserted { continue }
-                    result.append(InstalledApp(path: path, name: displayName(item), bundleIdentifier: bid, isSystem: isSystem))
+                    add(item, isSystem: isSystem)
                 } else if depth < 2, (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
                     visit(item, depth: depth + 1, isSystem: isSystem)
                 }
             }
         }
         for folder in folders { visit(folder.url, depth: 1, isSystem: folder.isSystem) }
+        for app in extraSystemApps where app.pathExtension == "app" {
+            var isDirectory: ObjCBool = false
+            guard fileManager.fileExists(atPath: app.path, isDirectory: &isDirectory), isDirectory.boolValue else { continue }
+            add(app, isSystem: true)
+        }
         return sort(result, by: .name)
     }
 

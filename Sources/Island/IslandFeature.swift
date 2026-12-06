@@ -28,6 +28,7 @@ public final class IslandFeature: IsletFeature {
     /// 아일랜드가 날개로 실제로 보여 준 배너 ID (이것만 시스템 배너를 숨긴다).
     private var shownBannerIDs: [String: Date] = [:]
     private var installedApps: [InstalledApp] = []
+    private var appsObservation: AppCatalogObservation?
     private var permissionTimer: Timer?
     private let power = PowerMonitor()
     private let bluetooth = BluetoothMonitor()
@@ -83,10 +84,7 @@ public final class IslandFeature: IsletFeature {
                                                  hideSystemBanners: self.settings.values.hideSystemBanners,
                                                  shownByIsland: self.shownBannerIDs[banner.id] != nil)
         }
-        Task.detached(priority: .utility) {
-            let apps = AppCatalog.scan()
-            await MainActor.run { [weak self] in self?.installedApps = apps }
-        }
+        appsObservation = AppCatalogMonitor.shared.observe { [weak self] apps in self?.installedApps = apps }
         settings.onChange = { [weak self] in self?.applySettings() }
         eventObserver = NotificationCenter.default.addObserver(forName: IsletEvents.notification, object: nil, queue: .main) { [weak self] note in
             guard let event = IsletEvents.event(from: note) else { return }
@@ -130,6 +128,7 @@ public final class IslandFeature: IsletFeature {
 
     public func stop() {
         mirror.stop()
+        appsObservation?.cancel(); appsObservation = nil
         shownBannerIDs.removeAll()
         inbox.stopAutoPrune()
         screenshots.stop()
