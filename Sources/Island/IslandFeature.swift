@@ -166,16 +166,16 @@ public final class IslandFeature: IsletFeature {
                                            among: NotificationSourceResolver.candidates(installed: installedApps))
     }
 
-    private func isExcluded(_ app: NotificationSourceResolver.App?) -> Bool {
-        guard let app else { return false }
-        return settings.values.excludedNotificationApps.contains(app.bundleIdentifier)
+    /// 알림 받을 앱 설정(모든 앱·제외 목록 / 고른 앱만)에 따라 거른다.
+    private func isFiltered(_ app: NotificationSourceResolver.App?) -> Bool {
+        !NotificationAppFilter.allows(bundleIdentifier: app?.bundleIdentifier, settings: settings.values)
     }
 
     private func handle(_ banner: NotificationMirror.Banner) {
         guard settings.values.showAppNotifications else { return }
         let app = source(of: banner)
-        guard !isExcluded(app) else {
-            IsletLog.notifications.debug("제외한 앱: \(app?.bundleIdentifier ?? "", privacy: .private)")
+        guard !isFiltered(app) else {
+            IsletLog.notifications.debug("알림 받지 않는 앱: \(app?.bundleIdentifier ?? "앱 알 수 없음", privacy: .private)")
             return
         }
         // Islet 자신의 알림은 다시 띄우지 않는다.
@@ -308,7 +308,7 @@ struct IslandSettingsView: View {
                     if settings.values.showAppNotifications {
                         Toggle(isOn: $settings.values.hideSystemBanners) {
                             Text("시스템 배너는 숨기고 아일랜드에만 표시")
-                            Text("오른쪽 위 알림 배너를 화면 밖으로 치웁니다. 알림 센터 목록에는 그대로 남고, 알림 센터를 열면 원래대로 돌아옵니다. 제외한 앱, 그리고 전체 화면이거나 아일랜드를 펼쳐 둬서 아일랜드에 뜨지 못한 알림은 숨기지 않습니다.")
+                            Text("오른쪽 위 알림 배너를 화면 밖으로 치웁니다. 알림 센터 목록에는 그대로 남고, 알림 센터를 열면 원래대로 돌아옵니다. 알림을 받지 않는 앱, 그리고 전체 화면이거나 아일랜드를 펼쳐 둬서 아일랜드에 뜨지 못한 알림은 숨기지 않습니다.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Stepper(value: $settings.values.notificationSeconds, in: 2...15, step: 1) {
@@ -339,30 +339,7 @@ struct IslandSettingsView: View {
                                     .disabled(inbox.items.isEmpty)
                             }
                         }
-                        LabeledContent("제외할 앱") {
-                            Button("앱 추가…") {
-                                for url in AppBundle.chooseApplications(prompt: "제외") {
-                                    if let bid = AppBundle.bundleIdentifier(at: url), !settings.values.excludedNotificationApps.contains(bid) {
-                                        settings.values.excludedNotificationApps.append(bid)
-                                    }
-                                }
-                            }
-                        }
-                        ForEach(settings.values.excludedNotificationApps, id: \.self) { bid in
-                            HStack {
-                                if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bid) {
-                                    Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 18, height: 18)
-                                    Text(AppCatalog.displayName(url))
-                                } else {
-                                    Text(bid)
-                                }
-                                Spacer()
-                                Button {
-                                    settings.values.excludedNotificationApps.removeAll { $0 == bid }
-                                } label: { Image(systemName: "minus.circle") }
-                                .buttonStyle(.borderless)
-                            }
-                        }
+                        NotificationAppRows(settings: settings, inbox: inbox)
                     }
                 } header: {
                     Text("다른 앱 알림")
