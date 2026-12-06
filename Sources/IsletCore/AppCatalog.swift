@@ -3,20 +3,27 @@ import AppKit
 /// 설치된 앱 하나 (설정 창 '앱' 페이지 목록의 한 줄).
 public struct InstalledApp: Identifiable, Hashable, Sendable {
     public var id: String { path }
+    /// 앱 폴더에서 찾은 경로 (심볼릭 링크면 링크 자신의 경로).
     public let path: String
+    /// 링크를 푼 실제 번들 경로 (링크가 아니면 `path` 와 같다).
+    public let resolvedPath: String
     public let name: String
     public let bundleIdentifier: String?
-    /// 시스템 앱(/System/Applications 등)인지.
+    /// 시스템 앱(/System/Applications 등, 또는 링크를 풀면 /System 아래 — Cryptex 의 Safari 등)인지.
     public let isSystem: Bool
 
-    public init(path: String, name: String, bundleIdentifier: String?, isSystem: Bool = false) {
+    public init(path: String, name: String, bundleIdentifier: String?, isSystem: Bool = false, resolvedPath: String? = nil) {
         self.path = path
+        self.resolvedPath = resolvedPath ?? path
         self.name = name
         self.bundleIdentifier = bundleIdentifier
         self.isSystem = isSystem
     }
 
     public var url: URL { URL(fileURLWithPath: path) }
+    public var resolvedURL: URL { URL(fileURLWithPath: resolvedPath) }
+    /// 앱 폴더에 있는 것이 실제 앱이 아니라 다른 곳을 가리키는 링크인지.
+    public var isLink: Bool { resolvedPath != path }
 
     /// 저장된 설정(경로·번들 ID)이 이 앱을 가리키는지. 번들 ID 가 둘 다 있으면 번들 ID 로, 아니면 경로로 비교한다.
     public func matches(path otherPath: String, bundleIdentifier otherBID: String?) -> Bool {
@@ -58,6 +65,7 @@ public enum AppCatalog {
     /// 폴더를 훑는다 (앱이 아닌 하위 폴더는 2단계까지: /Applications/Utilities, 'Adobe …/' 등).
     /// 폴더 밖의 허용 목록 시스템 앱(Finder 등)도 더한다.
     /// 같은 번들 ID 가 여러 곳에 있으면 먼저 찾은 것(사용자 폴더 우선)만 남긴다. 이름순 정렬.
+    /// 심볼릭 링크(.app)는 실제 위치로 풀어 같은 앱을 한 번만 넣고, 실제 위치가 /System 아래면 시스템 앱으로 친다.
     public static func scan(folders: [Folder] = defaultFolders, fileManager: FileManager = .default) -> [InstalledApp] {
         scan(folders: folders, extraSystemApps: extraSystemApps, fileManager: fileManager)
     }
@@ -69,10 +77,14 @@ public enum AppCatalog {
 
         func add(_ item: URL, isSystem: Bool) {
             let path = item.standardizedFileURL.path
-            guard seenPaths.insert(path).inserted else { return }
+            // 같은 앱인지는 실제 위치로 본다 (링크와 그 대상이 둘 다 앱 폴더에 있으면 하나만).
+            let real = AppBundle.resolvedURL(item).path
+            guard seenPaths.insert(real).inserted else { return }
+            let resolved = AppBundle.isSymbolicLink(item) ? real : path
             let bid = AppBundle.bundleIdentifier(at: item)
             if let bid, !seenBIDs.insert(bid).inserted { return }
-            result.append(InstalledApp(path: path, name: displayName(item), bundleIdentifier: bid, isSystem: isSystem))
+            result.append(InstalledApp(path: path, name: displayName(item), bundleIdentifier: bid,
+                                       isSystem: isSystem || AppBundle.isSystemPath(resolved), resolvedPath: resolved))
         }
 
         func visit(_ dir: URL, depth: Int, isSystem: Bool) {

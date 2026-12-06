@@ -180,3 +180,79 @@ final class QuickToolsTests: XCTestCase {
         XCTAssertEqual(tools.keepAwakeStatus(at: now), "꺼짐")
     }
 }
+
+/// 앱 폴더의 심볼릭 링크 (.app) 처리.
+final class AppCatalogSymlinkTests: XCTestCase {
+    private let fm = FileManager.default
+    private var root: URL!
+
+    override func setUpWithError() throws {
+        root = fm.temporaryDirectory.appendingPathComponent("AppCatalogLinks-\(UUID().uuidString)")
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws { try? fm.removeItem(at: root) }
+
+    private func makeApp(_ path: String, bid: String) throws -> URL {
+        let url = root.appendingPathComponent(path)
+        let contents = url.appendingPathComponent("Contents")
+        try fm.createDirectory(at: contents, withIntermediateDirectories: true)
+        try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": bid, "CFBundlePackageType": "APPL"],
+                                           format: .xml, options: 0)
+            .write(to: contents.appendingPathComponent("Info.plist"))
+        return url
+    }
+
+    func testLinkToSystemLocationIsSystemApp() throws {
+        // /Applications/Safari.app → /System/Cryptexes/... 처럼 /System 아래를 가리키는 링크.
+        let target = URL(fileURLWithPath: "/System/Applications/Calculator.app")
+        try XCTSkipUnless(fm.fileExists(atPath: target.path))
+        let apps = root.appendingPathComponent("Applications")
+        try fm.createDirectory(at: apps, withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: apps.appendingPathComponent("Calc Link.app"), withDestinationURL: target)
+
+        let found = AppCatalog.scan(folders: [.init(url: apps, isSystem: false)], extraSystemApps: [])
+        XCTAssertEqual(found.count, 1)
+        XCTAssertEqual(found.first?.isSystem, true, "링크를 풀면 /System 아래이므로 시스템 앱")
+        XCTAssertEqual(found.first?.isLink, true)
+        XCTAssertTrue(found.first.map { AppBundle.isSystemPath($0.resolvedPath) } ?? false)
+    }
+
+    func testLinkToUserAppKeepsLinkPathAndRealPath() throws {
+        let real = try makeApp("Shared/Games/Real Client.app", bid: "test.client")
+        let apps = root.appendingPathComponent("Applications")
+        try fm.createDirectory(at: apps, withIntermediateDirectories: true)
+        let link = apps.appendingPathComponent("클라이언트.app")
+        try fm.createSymbolicLink(at: link, withDestinationURL: real)
+
+        let found = AppCatalog.scan(folders: [.init(url: apps, isSystem: false)], extraSystemApps: [])
+        XCTAssertEqual(found.count, 1)
+        let app = try XCTUnwrap(found.first)
+        XCTAssertEqual(app.path, link.standardizedFileURL.path, "목록·설정에는 앱 폴더의 경로를 쓴다")
+        XCTAssertEqual(app.resolvedPath, AppBundle.resolvedURL(real).path)
+        XCTAssertTrue(app.isLink)
+        XCTAssertFalse(app.isSystem)
+        XCTAssertEqual(app.bundleIdentifier, "test.client")
+    }
+
+    func testLinkAndTargetInScannedFoldersAppearOnce() throws {
+        let real = try makeApp("Applications/Tool.app", bid: "test.tool")
+        try fm.createSymbolicLink(at: root.appendingPathComponent("Applications/Tool Alias.app"), withDestinationURL: real)
+        // 번들 ID 가 없어도 실제 위치가 같으면 한 번만.
+        let plain = root.appendingPathComponent("Applications/NoID.app")
+        try fm.createDirectory(at: plain, withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: root.appendingPathComponent("Applications/NoID Alias.app"), withDestinationURL: plain)
+
+        let found = AppCatalog.scan(folders: [.init(url: root.appendingPathComponent("Applications"), isSystem: false)],
+                                    extraSystemApps: [])
+        XCTAssertEqual(found.count, 2, found.map(\.path).joined(separator: ", "))
+    }
+
+    func testSystemPathRule() {
+        XCTAssertTrue(AppBundle.isSystemPath("/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app"))
+        XCTAssertTrue(AppBundle.isSystemPath("/System/Applications/Calculator.app"))
+        XCTAssertFalse(AppBundle.isSystemPath("/System/Volumes/Data/Applications/Foo.app"), "데이터 볼륨은 사용자 영역")
+        XCTAssertFalse(AppBundle.isSystemPath("/Users/Shared/Games/Client.app"))
+        XCTAssertFalse(AppBundle.isSystemPath("/SystemTools/Foo.app"))
+    }
+}
