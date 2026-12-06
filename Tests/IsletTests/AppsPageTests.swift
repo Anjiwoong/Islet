@@ -84,6 +84,45 @@ final class AppsPageTests: XCTestCase {
         XCTAssertEqual(Set(apps.compactMap(\.bundleIdentifier)).count, apps.compactMap(\.bundleIdentifier).count, "번들 ID 중복 없음")
     }
 
+    func testCatalogDefaultScanIncludesFinderAsSystemApp() {
+        // Finder 는 앱 폴더가 아닌 /System/Library/CoreServices 에 있어 허용 목록으로 더한다.
+        let apps = AppCatalog.scan()
+        let finders = apps.filter { $0.bundleIdentifier == "com.apple.finder" }
+        XCTAssertEqual(finders.count, 1)
+        XCTAssertEqual(finders.first?.path, "/System/Library/CoreServices/Finder.app")
+        XCTAssertEqual(finders.first?.isSystem, true, "Finder 는 시스템 앱 — 지울 수 있는 앱으로 나오면 안 됨")
+        XCTAssertFalse(apps.contains { $0.path.hasPrefix("/System/Library/CoreServices/") && $0.path.split(separator: "/").count == 4
+                                       && $0.bundleIdentifier != "com.apple.finder" },
+                       "CoreServices 의 다른 내부 앱은 넣지 않음")
+        XCTAssertFalse(apps.contains { $0.bundleIdentifier == "com.apple.dock" })
+    }
+
+    func testCatalogExtraSystemAppsAreSystemAndDeduplicated() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("AppCatalogTests-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: root) }
+        func makeApp(_ path: String, bid: String) throws -> URL {
+            let url = root.appendingPathComponent(path)
+            let contents = url.appendingPathComponent("Contents")
+            try fm.createDirectory(at: contents, withIntermediateDirectories: true)
+            let plist: [String: Any] = ["CFBundleIdentifier": bid, "CFBundlePackageType": "APPL"]
+            try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+                .write(to: contents.appendingPathComponent("Info.plist"))
+            return url
+        }
+        _ = try makeApp("User/Mine.app", bid: "test.mine")
+        let extra = try makeApp("Core/Extra.app", bid: "test.extra")
+        let dupe = try makeApp("Core/Dupe.app", bid: "test.mine")
+        let missing = root.appendingPathComponent("Core/Missing.app")
+        let notApp = root.appendingPathComponent("Core")
+
+        let apps = AppCatalog.scan(folders: [.init(url: root.appendingPathComponent("User"), isSystem: false)],
+                                   extraSystemApps: [extra, dupe, missing, notApp, extra])
+        XCTAssertEqual(apps.map(\.bundleIdentifier), ["test.extra", "test.mine"])
+        XCTAssertEqual(apps.first { $0.bundleIdentifier == "test.extra" }?.isSystem, true)
+        XCTAssertEqual(apps.first { $0.bundleIdentifier == "test.mine" }?.isSystem, false, "같은 번들 ID 는 사용자 폴더 쪽이 남음")
+    }
+
     func testInputShortLabelsAndKoreanEnglishPicks() {
         let items = [
             InputSourceItem(id: "com.apple.keylayout.US", name: "U.S.", isASCIICapable: true),
