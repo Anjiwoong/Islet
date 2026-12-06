@@ -43,6 +43,8 @@ public final class QuickTools: ObservableObject {
     @Published public var micMuted = false
     /// 마이크 끄고 켜기 단축키 표시 ("⌃⌥⌘M", 없으면 빈 문자열).
     @Published public var micShortcut = ""
+    /// 주 화면의 지금 해상도 (디스플레이 타일 부제목).
+    @Published public var displaySummary = "해상도 바꾸기"
 
     /// 패널·도구 탭에 보일 잠자기 방지 시간 선택지 (짧은 것부터).
     public var keepAwakeDurations: [Duration] = [
@@ -65,6 +67,8 @@ public final class QuickTools: ObservableObject {
     public var makeAppVolumeView: ((Bool) -> AnyView)?
     /// 아일랜드를 음악 화면의 앱별 볼륨으로.
     public var onShowAppVolume: () -> Void = {}
+    /// 디스플레이 모드 목록 뷰 (디스플레이 기능이 연결, 메뉴바 패널에서 펼침).
+    public var makeDisplayView: (() -> AnyView)?
     /// 색상 추출 시작 (돋보기 커서).
     public var onPickColor: () -> Void = {}
     /// 마이크(기본 입력 장치) 끄고 켜기.

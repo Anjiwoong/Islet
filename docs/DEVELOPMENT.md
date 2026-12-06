@@ -57,6 +57,7 @@ Sources/
   Uninstaller/    앱 삭제
   KeepAwake/      잠자기 방지
   KeyboardClean/  키보드 청소
+  Display/        디스플레이별 해상도·HiDPI 전환 (공개 CoreGraphics API)
 Tests/IsletTests/ 기능별 단위 테스트
 docs/             사용 안내서, 개발·릴리스 문서, README 이미지
 ```

@@ -138,6 +138,7 @@ struct MenuBarPanel: View {
     /// '시스템 상태' 타일을 눌러 펼쳤을 때만 측정·표시.
     @State private var showSystem = false
     @State private var showAppVolume = false
+    @State private var showDisplay = false
 
     var body: some View {
         VStack(spacing: 8) {
@@ -154,6 +155,10 @@ struct MenuBarPanel: View {
             }
             if showAppVolume && layout.values.panelTiles.isEnabled(.appVolume), let make = tools.makeAppVolumeView {
                 Tile { make(false) }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+            if showDisplay && layout.values.panelTiles.isEnabled(.display), let make = tools.makeDisplayView {
+                Tile { make() }
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
             if showSystem && layout.values.panelTiles.isEnabled(.systemStatus) {
@@ -206,6 +211,10 @@ struct MenuBarPanel: View {
         case .appVolume:
             mediumTile(tile, subtitle: showAppVolume ? "눌러서 닫기" : "눌러서 보기", active: showAppVolume) {
                 withAnimation(.easeInOut(duration: 0.18)) { showAppVolume.toggle() }
+            }
+        case .display:
+            mediumTile(tile, subtitle: showDisplay ? "눌러서 닫기" : tools.displaySummary, active: showDisplay) {
+                withAnimation(.easeInOut(duration: 0.18)) { showDisplay.toggle() }
             }
         case .systemStatus:
             mediumTile(tile, subtitle: showSystem ? "눌러서 닫기" : "눌러서 보기", active: showSystem) {
