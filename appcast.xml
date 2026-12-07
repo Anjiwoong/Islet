@@ -7,6 +7,39 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Islet 업데이트</description>
     <language>ko</language>
     <item>
+      <title>Islet 1.4.0</title>
+      <pubDate>Mon, 07 Dec 2026 00:37:10 GMT</pubDate>
+      <sparkle:version>6</sparkle:version>
+      <sparkle:shortVersionString>1.4.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:fullReleaseNotesLink>https://github.com/Anjiwoong/Islet/releases/tag/v1.4.0</sparkle:fullReleaseNotesLink>
+      <description>&lt;p&gt;Islet 1.4.0 — 화면 해상도는 원하는 대로, 앱 정리는 목록에서 바로.&lt;/p&gt;
+&lt;h3&gt;새 기능&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;디스플레이 (설정 › 디스플레이): 화면마다 해상도·주사율·HiDPI 모드를 고릅니다. 지금 모드와 기본 모드가 표시되고, 겹치는 모드는 하나로 합쳐 보여 줍니다. &amp;#x27;기본으로&amp;#x27; 로 되돌릴 수 있고, 화면을 연결하거나 빼면 목록이 바로 바뀝니다.&lt;/li&gt;
+&lt;li&gt;주사율을 고르면 지금 해상도에서 바로 바뀝니다. 지금 해상도에서 쓸 수 없는 주사율이면 쓸 수 있는 해상도와 연결 안내(케이블·포트·어댑터)를 보여 줍니다.&lt;/li&gt;
+&lt;li&gt;해상도를 바꾸면 &amp;#x27;이 해상도를 유지할까요?&amp;#x27; 창이 뜨고, 15초 안에 &amp;#x27;유지&amp;#x27; 를 누르지 않으면 원래대로 돌아갑니다. &amp;#x27;유지&amp;#x27; 를 누를 때만 저장합니다.&lt;/li&gt;
+&lt;li&gt;디스플레이 타일: 메뉴바 패널에서 해상도·주사율을 바로 바꾸고, 아일랜드 도구 탭에서는 디스플레이 설정을 엽니다. 기본으로 꺼져 있으니 설정 › 메뉴바 구성 / 노치 구성에서 켜세요.&lt;/li&gt;
+&lt;li&gt;앱 삭제 목록: 설정 › 앱 삭제를 열면 지울 수 있는 앱이 아이콘·이름·버전·크기와 함께 보입니다. 검색과 이름순·크기순 정렬을 쓸 수 있습니다. 시스템 앱, Apple 기본 앱, Islet, 관리자 권한으로 설치된 앱은 목록에 나오지 않습니다.&lt;/li&gt;
+&lt;li&gt;알림 받을 앱 고르기: 설정 › 아일랜드 › 다른 앱 알림에서 &amp;#x27;모든 앱(고른 앱만 빼기)&amp;#x27; 과 &amp;#x27;고른 앱만&amp;#x27; 중에 고릅니다. 최근 알림을 보낸 앱이 맨 위에 나오고 검색도 됩니다. 기본은 지금처럼 모든 앱이고, 예전에 뺀 앱은 그대로 유지됩니다.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3&gt;달라진 점&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;다른 앱 알림이 노치에서 아래로 펼쳐지는 넓은 카드로 보입니다. 앱 아이콘·이름·시간, 제목과 본문 3줄까지 보여 줍니다. 마우스를 올리면 사라지지 않고 닫기 버튼이 나오며, 더 온 알림은 &amp;#x27;+개수&amp;#x27; 로 알려 줍니다. 볼륨·밝기 같은 표시는 그대로 노치 양옆에 나옵니다.&lt;/li&gt;
+&lt;li&gt;앱을 설치하거나 지우면 설정 › 앱과 앱 삭제 목록이 바로 바뀝니다. 앱 폴더 안 하위 폴더의 앱도 반영됩니다.&lt;/li&gt;
+&lt;li&gt;설정 › 앱 목록에 Finder 가 나옵니다. 단축키와 기본 입력기를 정할 수 있습니다.&lt;/li&gt;
+&lt;li&gt;앱 폴더의 링크도 제대로 다룹니다. 앱 삭제는 실제 앱과 링크를 함께 지우고, 확인 창에 지울 경로를 보여 줍니다. 시스템 영역을 가리키는 링크는 시스템 앱으로 보호합니다.&lt;/li&gt;
+&lt;li&gt;관리자 권한으로 설치된 앱을 직접 고르면 관련 파일만 정리합니다. Islet 은 관리자 암호를 묻지 않으니 앱 본체는 직접 휴지통으로 옮기세요.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3&gt;설치&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;1.3.1 과 같은 인증서로 서명해 권한을 다시 켤 필요가 없습니다.&lt;/li&gt;
+&lt;li&gt;내려받은 Islet.zip 의 SHA-256 을 릴리스 페이지의 &amp;#x27;받은 파일 확인&amp;#x27; 값과 먼저 비교하세요 (터미널에서 shasum -a 256 Islet.zip).&lt;/li&gt;
+&lt;li&gt;요구 사항: Apple Silicon, macOS 14 이상 (앱별 볼륨은 macOS 14.2 이상).&lt;/li&gt;
+&lt;/ul&gt;</description>
+      <enclosure url="https://github.com/Anjiwoong/Islet/releases/download/v1.4.0/Islet.zip" length="6192523" type="application/octet-stream" sparkle:edSignature="I5o9+pgMWbzOkOX/V8UmLRW2L7d/5fhBxgax2Z1ZQ+tk8gXYZkgqmHF+otBaF4RKVzs9UHfrIuVJumo2mG1iDQ=="></enclosure>
+    </item>
+    <item>
       <title>Islet 1.3.1</title>
       <pubDate>Thu, 03 Dec 2026 06:07:04 GMT</pubDate>
       <sparkle:version>5</sparkle:version>
@@ -148,6 +181,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: qg8HzXXoj4Gq9nn48Rze+FldPIDhuu7yeqlIizDRTiT+t3NRu/GiXFpCMWUVNLy7HuIJjcDlIOYAsrrLckbdAw==
-length: 14702
+edSignature: fZJBQ+bLw1kSTdP9h006ZwiNwN6JoVVTk7CQGEy1gxOrFlBbNEd1hM36SncLProBhpoiA1yXEnvx3+UW1NTfDQ==
+length: 19100
 -->
