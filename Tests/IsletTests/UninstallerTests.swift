@@ -268,8 +268,9 @@ final class UninstallerLinkAndPermissionTests: XCTestCase {
         let link = root.appendingPathComponent("Applications/클라이언트.app")
         try fm.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
         try fm.createSymbolicLink(at: link, withDestinationURL: real)
-        let installed = AppCatalog.scan(folders: [.init(url: link.deletingLastPathComponent(), isSystem: false)])
+        let installed = AppCatalog.scan(folders: [.init(url: link.deletingLastPathComponent(), isSystem: false)], extraSystemApps: [])
         let app = try XCTUnwrap(installed.first)
+        XCTAssertEqual(installed.count, 1)
 
         var checked: [String] = []
         XCTAssertTrue(UninstallableApps.isListable(app, isletBundleURL: isletURL, canTrash: { checked.append($0.path); return true }))
