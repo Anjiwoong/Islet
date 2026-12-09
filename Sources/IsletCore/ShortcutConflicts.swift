@@ -30,8 +30,10 @@ public enum ShortcutConflicts {
             kVK_ANSI_C: "복사", kVK_ANSI_V: "붙여넣기", kVK_ANSI_X: "잘라내기", kVK_ANSI_Z: "실행 취소", kVK_ANSI_A: "전체 선택",
             kVK_ANSI_S: "저장", kVK_ANSI_Q: "앱 종료", kVK_ANSI_W: "창 닫기", kVK_ANSI_T: "새 탭", kVK_ANSI_N: "새 창",
             kVK_ANSI_O: "열기", kVK_ANSI_P: "인쇄", kVK_ANSI_F: "찾기", kVK_ANSI_H: "숨기기", kVK_ANSI_M: "최소화",
-            kVK_ANSI_Comma: "설정", kVK_Tab: "앱 전환", kVK_ANSI_Grave: "같은 앱 창 전환", kVK_Space: "Spotlight",
+            kVK_ANSI_Comma: "설정", kVK_Tab: "앱 전환", kVK_ANSI_Grave: "같은 앱 창 전환",
         ]
+        // ⌘Space 는 시스템 검색 단축키라 시스템 단축키 목록에서 켜짐·꺼짐을 그대로 본다
+        // (검색창 '시스템 검색 대신 쓰기' 로 끈 뒤에는 경고하지 않도록 여기 두지 않는다).
         for (key, name) in basics {
             table[KeyCombo(keyCode: UInt32(key), carbonModifiers: cmd)] = "기본 단축키 ⌘\(KeyCombo.keyName(for: UInt32(key))) (\(name))"
         }
