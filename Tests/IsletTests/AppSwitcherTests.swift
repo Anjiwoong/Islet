@@ -81,9 +81,7 @@ final class SwitcherSelectionTests: XCTestCase {
 @MainActor
 final class AppSwitcherStoreTests: XCTestCase {
     func testDefaultsAndPersistence() {
-        let suite = "IsletTests.Switcher.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = makeTestDefaults()
 
         let store = AppSwitcherStore(defaults: defaults)
         XCTAssertEqual(store.settings.trigger, .commandTab) // 기본: ⌘Tab
@@ -105,9 +103,7 @@ final class AppSwitcherStoreTests: XCTestCase {
     }
 
     func testOldOptionTabSettingsMigrateToCommandTabOnce() {
-        let suite = "IsletTests.SwitcherMigration.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = makeTestDefaults()
         // v1 형식: ⌥Tab, trigger·version 없음
         let v1 = #"{"combo":{"keyCode":48,"carbonModifiers":2048},"showThumbnails":true}"#
         defaults.set(Data(v1.utf8), forKey: "appSwitcher.settings")

@@ -72,6 +72,8 @@ docs/             사용 안내서, 개발·릴리스 문서, README 이미지
 
 새 기능을 더할 때는 `Package.swift` 의 `featureModules` 에 이름을 넣고, `Sources/Islet/AppDelegate.swift` 에서 기능 목록에 등록합니다. 설정은 `com.islet.app` UserDefaults 도메인에 기능별 키(`launcher.bindings`, `search.v1`, `inputSource.rules`, `window.shortcuts`, `island.settings` 등)로 저장하고, 기록성 데이터는 `~/Library/Application Support/Islet/` 아래에 둡니다.
 
+테스트에서 UserDefaults 가 필요하면 `UserDefaults(suiteName:)` 를 직접 만들지 말고 `makeTestDefaults()` (`Tests/IsletTests/TestDefaults.swift`) 를 씁니다. 실행마다 임시 디렉터리 안에 suite 를 만들고 테스트가 끝나면 지우므로 `~/Library/Preferences` 에 plist 가 쌓이지 않습니다.
+
 ## 문서 규칙
 
 - 사용자에게 보이는 문서와 앱 문구에는 다른 앱 이름을 쓰지 않습니다.

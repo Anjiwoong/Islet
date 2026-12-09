@@ -42,9 +42,7 @@ final class NotificationAppFilterTests: XCTestCase {
     func testOldSettingsWithoutFilterKeysKeepExcludedListAndAllMode() throws {
         // 알림 받을 앱 방식·허용 목록이 없던 예전 저장값: 제외 목록과 나머지 설정이 그대로 남아야 한다.
         let old = #"{"screenOverrides":{"ABC":true},"layoutVersion":3,"showAppNotifications":true,"excludedNotificationApps":["com.example.chat"],"notificationSeconds":7}"#
-        let suite = "IsletTests.NotificationFilterOld.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = makeTestDefaults()
         defaults.set(Data(old.utf8), forKey: "island.settings")
         let settings = IslandSettings(defaults: defaults)
         XCTAssertEqual(settings.values.notificationAppFilter, .all)
@@ -64,9 +62,7 @@ final class NotificationAppFilterTests: XCTestCase {
     }
 
     func testFilterSettingsRoundTrip() throws {
-        let suite = "IsletTests.NotificationFilterSave.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = makeTestDefaults()
         let settings = IslandSettings(defaults: defaults)
         settings.values.notificationAppFilter = .selected
         settings.values.allowedNotificationApps = [chat]

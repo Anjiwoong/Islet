@@ -83,7 +83,7 @@ final class ClipboardTests: XCTestCase {
     func testMonitorRecordsAndSkipsConcealed() {
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
-        let settings = ClipboardSettings(defaults: UserDefaults(suiteName: "ClipboardTests-\(UUID().uuidString)")!)
+        let settings = ClipboardSettings(defaults: makeTestDefaults())
         settings.values.excludedApps = []
         let h = ClipboardHistory(directory: dir)
         let monitor = ClipboardMonitor(history: h, settings: settings, pasteboard: pasteboard)
@@ -133,7 +133,7 @@ final class ClipboardTests: XCTestCase {
     // MARK: 보안 점검 M2
 
     func testNewInstallDefaultsOffWithSevenDayRetentionAndSecretSkip() {
-        let defaults = UserDefaults(suiteName: "ClipboardTests-\(UUID().uuidString)")!
+        let defaults = makeTestDefaults()
         let settings = ClipboardSettings(defaults: defaults, legacyHistoryExists: false)
         XCTAssertFalse(settings.values.enabled)
         XCTAssertEqual(settings.values.retentionDays, 7)
@@ -156,7 +156,7 @@ final class ClipboardTests: XCTestCase {
         let off = try JSONDecoder().decode(ClipboardSettings.Values.self, from: #"{"enabled":false}"#.data(using: .utf8)!)
         XCTAssertFalse(off.enabled)
         // 설정은 바꾼 적 없고 기록만 있는 사람: 예전처럼 켜짐·기간 제한 없음.
-        let legacy = ClipboardSettings(defaults: UserDefaults(suiteName: "ClipboardTests-\(UUID().uuidString)")!, legacyHistoryExists: true)
+        let legacy = ClipboardSettings(defaults: makeTestDefaults(), legacyHistoryExists: true)
         XCTAssertTrue(legacy.values.enabled)
         XCTAssertEqual(legacy.values.retentionDays, 0)
     }
@@ -210,7 +210,7 @@ final class ClipboardTests: XCTestCase {
     func testMonitorSkipsSecretsOnlyWhenOptionOn() {
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
-        let settings = ClipboardSettings(defaults: UserDefaults(suiteName: "ClipboardTests-\(UUID().uuidString)")!, legacyHistoryExists: false)
+        let settings = ClipboardSettings(defaults: makeTestDefaults(), legacyHistoryExists: false)
         settings.values.excludedApps = []
         let h = ClipboardHistory(directory: dir)
         let monitor = ClipboardMonitor(history: h, settings: settings, pasteboard: pasteboard)

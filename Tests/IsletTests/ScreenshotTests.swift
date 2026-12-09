@@ -29,9 +29,7 @@ final class ScreenshotTests: XCTestCase {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("islet-shots-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
-        let suite = "islet.test.shots.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = makeTestDefaults()
         let store = ScreenshotStore(defaults: defaults, key: "k")
         store.limit = 2
         var notified: [String] = []
@@ -50,7 +48,7 @@ final class ScreenshotTests: XCTestCase {
     }
 
     func testScreenshotsTabAppearsOnlyWithShotsAndLayoutNormalizes() throws {
-        let layout = QuickLayoutStore(defaults: UserDefaults(suiteName: "islet.test.layout.\(UUID().uuidString)")!)
+        let layout = QuickLayoutStore(defaults: makeTestDefaults())
         XCTAssertTrue(layout.values.islandTabs.isEnabled(.screenshots))
         let geometry = IslandGeometry(screenFrame: CGRect(x: 0, y: 0, width: 1512, height: 982), notch: CGSize(width: 185, height: 32),
                                       menuBarHeight: 32, placement: .overMenuBar)

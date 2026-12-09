@@ -27,7 +27,7 @@ final class ColorPickerTests: XCTestCase {
 
     @MainActor
     func testRecentColorsDedupAndLimit() {
-        let settings = ColorPickerSettings(defaults: UserDefaults(suiteName: "islet.test.color.\(UUID().uuidString)")!)
+        let settings = ColorPickerSettings(defaults: makeTestDefaults())
         XCTAssertEqual(settings.values.hotKey, ColorPickerSettings.defaultHotKey)
         for i in 0..<15 { settings.remember(PickedColor(red: Double(i) / 20, green: 0, blue: 0)) }
         XCTAssertEqual(settings.values.recent.count, ColorPickerSettings.recentLimit)
@@ -38,7 +38,7 @@ final class ColorPickerTests: XCTestCase {
 
     @MainActor
     func testTileOffByDefaultAndDistinctShortcut() {
-        let store = QuickLayoutStore(defaults: UserDefaults(suiteName: "islet.test.cl.\(UUID().uuidString)")!)
+        let store = QuickLayoutStore(defaults: makeTestDefaults())
         XCTAssertFalse(store.values.notchTiles.isEnabled(.colorPicker))
         XCTAssertFalse(store.values.panelTiles.isEnabled(.colorPicker))
         XCTAssertNotEqual(ColorPickerSettings.defaultHotKey.displayString, "⇧⌘V")

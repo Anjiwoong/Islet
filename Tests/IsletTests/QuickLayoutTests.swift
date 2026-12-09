@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 final class QuickLayoutTests: XCTestCase {
-    private func freshDefaults() -> UserDefaults { UserDefaults(suiteName: "QuickLayoutTests-\(UUID().uuidString)")! }
+    private func freshDefaults() -> UserDefaults { makeTestDefaults() }
 
     func testDefaultsKeepOnlyFrequentTools() {
         let store = QuickLayoutStore(defaults: freshDefaults())

@@ -34,7 +34,7 @@ final class OnboardingTests: XCTestCase {
     }
 
     func testShowsOnlyUntilCompleted() {
-        let defaults = UserDefaults(suiteName: "OnboardingTests-\(UUID().uuidString)")!
+        let defaults = makeTestDefaults()
         let state = OnboardingState(defaults: defaults)
         XCTAssertTrue(state.shouldShowOnLaunch)
         state.markCompleted()

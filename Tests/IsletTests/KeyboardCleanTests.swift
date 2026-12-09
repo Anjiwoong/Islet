@@ -49,9 +49,7 @@ final class KeyboardBlockerMaskTests: XCTestCase {
 @MainActor
 final class KeyboardCleanSettingsTests: XCTestCase {
     func testDefaultClampAndPersist() {
-        let suite = "IsletTests.KeyboardClean.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = makeTestDefaults()
 
         let settings = KeyboardCleanSettings(defaults: defaults)
         XCTAssertEqual(settings.durationSeconds, 60)

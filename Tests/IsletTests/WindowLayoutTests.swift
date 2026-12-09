@@ -72,10 +72,8 @@ final class WindowLayoutTests: XCTestCase {
 @MainActor
 final class WindowShortcutStoreTests: XCTestCase {
     private var defaults: UserDefaults!
-    private let suite = "IsletTests.Window.\(UUID().uuidString)"
 
-    override func setUp() async throws { defaults = UserDefaults(suiteName: suite) }
-    override func tearDown() async throws { defaults.removePersistentDomain(forName: suite) }
+    override func setUp() async throws { defaults = makeTestDefaults() }
 
     func testDefaultsAreCtrlOptionArrows() {
         let store = WindowShortcutStore(defaults: defaults)

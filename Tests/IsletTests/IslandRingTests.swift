@@ -13,7 +13,7 @@ final class IslandRingTests: XCTestCase {
     }
 
     private func layout() -> QuickLayoutStore {
-        QuickLayoutStore(defaults: UserDefaults(suiteName: "islet.test.ring.\(UUID().uuidString)")!)
+        QuickLayoutStore(defaults: makeTestDefaults())
     }
 
     func testSidesSplitPutsExtraOnLeft() {
@@ -55,9 +55,7 @@ final class IslandRingTests: XCTestCase {
 
     func testOldSavedLayoutWithoutPlacementKeepsTiles() throws {
         let json = #"{"notchTiles":{"entries":[{"id":"settings","enabled":true}]},"panelTiles":{"entries":[{"id":"clipboard","enabled":true}]},"islandTabs":{"entries":[{"id":"tools","enabled":true},{"id":"music","enabled":true}]}}"#
-        let suite = "islet.test.layout-old.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = makeTestDefaults()
         defaults.set(Data(json.utf8), forKey: "layout.v1")
         let store = QuickLayoutStore(defaults: defaults)
         XCTAssertEqual(store.values.buttonPlacement, .bottom)

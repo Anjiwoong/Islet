@@ -44,7 +44,7 @@ final class SystemStatsTests: XCTestCase {
     }
 
     func testSystemTileAndTabDefaultOff() {
-        let store = QuickLayoutStore(defaults: UserDefaults(suiteName: "islet.test.sys.\(UUID().uuidString)")!)
+        let store = QuickLayoutStore(defaults: makeTestDefaults())
         XCTAssertFalse(store.values.notchTiles.isEnabled(.systemStatus))
         XCTAssertFalse(store.values.panelTiles.isEnabled(.systemStatus))
         XCTAssertFalse(store.values.islandTabs.isEnabled(.system))

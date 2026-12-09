@@ -23,10 +23,8 @@ final class FakeLoginItemService: LoginItemService {
 @MainActor
 final class LoginItemTests: XCTestCase {
     private var defaults: UserDefaults!
-    private let suite = "IsletTests.LoginItem.\(UUID().uuidString)"
 
-    override func setUp() async throws { defaults = UserDefaults(suiteName: suite) }
-    override func tearDown() async throws { defaults.removePersistentDomain(forName: suite) }
+    override func setUp() async throws { defaults = makeTestDefaults() }
 
     func testDefaultRegistersOnceOnFirstLaunch() {
         let service = FakeLoginItemService()

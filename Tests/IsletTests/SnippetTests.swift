@@ -62,7 +62,7 @@ final class SnippetTests: XCTestCase {
 
     @MainActor
     func testStoreFoldersAndValidation() {
-        let store = SnippetStore(defaults: UserDefaults(suiteName: "islet.test.snip.\(UUID().uuidString)")!)
+        let store = SnippetStore(defaults: makeTestDefaults())
         XCTAssertFalse(store.values.enabled)
         XCTAssertNotNil(store.active[";thx"])
         store.addFolder("업무")

@@ -141,9 +141,7 @@ final class PowerEventTests: XCTestCase {
 @MainActor
 final class IslandSettingsTests: XCTestCase {
     func testPersistence() {
-        let suite = "IsletTests.Island.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = makeTestDefaults()
         let s = IslandSettings(defaults: defaults)
         XCTAssertFalse(s.isEnabled(screen: "A", hasNotch: false)) // 외장 모니터는 기본 끔
         XCTAssertTrue(s.isEnabled(screen: "N", hasNotch: true))   // 노치 화면은 기본 켬
@@ -209,9 +207,7 @@ final class MediaRemoteAdapterIntegrationTests: XCTestCase {
 final class IslandSettingsMigrationTests: XCTestCase {
     @MainActor
     func testOldSettingsWithoutVersionFallBackToNotchDefault() throws {
-        let suite = "IsletTests.IslandMigration.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = makeTestDefaults()
         // v1 형식(layoutVersion 없음, 메뉴바 아래)
         let old = #"{"disabledScreens":[],"placement":"belowMenuBar","hideInFullscreen":true,"expandOnHover":true,"showMusic":true,"mutedEvents":[]}"#
         defaults.set(Data(old.utf8), forKey: "island.settings")
@@ -234,9 +230,7 @@ final class NotchShapeTests: XCTestCase {
 
 final class IslandScreenSelectionTests: XCTestCase {
     func testV2SettingsWithExternalScreensEnabledAreResetOnce() throws {
-        let suite = "IsletTests.IslandV3.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = makeTestDefaults()
         // v2: 꺼 둔 화면 목록 방식 → 외장 모니터가 켜져 있던 상태
         let v2 = #"{"disabledScreens":[],"placement":"overMenuBar","layoutVersion":2,"hideInFullscreen":false,"expandOnHover":true,"showMusic":true,"mutedEvents":[]}"#
         defaults.set(Data(v2.utf8), forKey: "island.settings")
@@ -332,9 +326,7 @@ final class IslandNotificationTests: XCTestCase {
     func testOldIslandSettingsKeepValuesWhenNewFieldsAdded() throws {
         // 새 필드(다른 앱 알림)가 없던 예전 저장값: 화면별 설정이 초기화되면 안 된다.
         let old = #"{"screenOverrides":{"ABC":true},"placement":"belowMenuBar","eventsOnMainScreenWithoutNotch":true,"layoutVersion":3,"hideInFullscreen":false,"expandOnHover":true,"showMusic":true,"mutedEvents":["volume"]}"#
-        let suite = "IsletTests.IslandOld.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = makeTestDefaults()
         defaults.set(Data(old.utf8), forKey: "island.settings")
         let settings = IslandSettings(defaults: defaults)
         XCTAssertEqual(settings.values.screenOverrides, ["ABC": true])
@@ -394,7 +386,7 @@ final class BannerPlacementTests: XCTestCase {
     }
 
     func testOriginStoreRoundTrip() {
-        let defaults = UserDefaults(suiteName: "BannerPlacementTests-\(UUID().uuidString)")!
+        let defaults = makeTestDefaults()
         let store = HiddenBannerOriginStore(defaults: defaults)
         XCTAssertNil(store.load())
         store.save(CGPoint(x: 1132.5, y: 24))

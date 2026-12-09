@@ -9,13 +9,11 @@ import Carbon.HIToolbox
 @MainActor
 final class AppsPageTests: XCTestCase {
     private var defaults: UserDefaults!
-    private let suite = "IsletTests.Apps.\(UUID().uuidString)"
     private let calc = "/System/Applications/Calculator.app"
     private let korean = "com.apple.inputmethod.Korean.2SetKorean"
     private let combo = KeyCombo(keyCode: UInt32(kVK_ANSI_C), carbonModifiers: UInt32(cmdKey | optionKey))
 
-    override func setUp() async throws { defaults = UserDefaults(suiteName: suite) }
-    override func tearDown() async throws { defaults.removePersistentDomain(forName: suite) }
+    override func setUp() async throws { defaults = makeTestDefaults() }
 
     func testSameAppPrefersBundleIDThenPath() {
         XCTAssertTrue(AppBundle.sameApp(path: "/A.app", bundleIdentifier: "x", otherPath: "/B.app", otherBundleIdentifier: "x"))

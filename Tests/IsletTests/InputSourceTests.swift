@@ -4,18 +4,13 @@ import XCTest
 @MainActor
 final class InputSourceStoreTests: XCTestCase {
     private var defaults: UserDefaults!
-    private let suite = "IsletTests.InputSource.\(UUID().uuidString)"
     private let calculator = URL(fileURLWithPath: "/System/Applications/Calculator.app")
     private let textEdit = URL(fileURLWithPath: "/System/Applications/TextEdit.app")
     private let korean = "com.apple.inputmethod.Korean.2SetKorean"
     private let abc = "com.apple.keylayout.ABC"
 
     override func setUp() async throws {
-        defaults = UserDefaults(suiteName: suite)
-    }
-
-    override func tearDown() async throws {
-        defaults.removePersistentDomain(forName: suite)
+        defaults = makeTestDefaults()
     }
 
     func testRulesAndEnhancedModePersist() {

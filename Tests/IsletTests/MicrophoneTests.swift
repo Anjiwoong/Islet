@@ -58,7 +58,7 @@ final class MicrophoneTests: XCTestCase {
 
     @MainActor
     func testSettingsDefaultsAndLegacyDecode() throws {
-        let settings = MicrophoneSettings(defaults: UserDefaults(suiteName: "islet.test.mic.\(UUID().uuidString)")!)
+        let settings = MicrophoneSettings(defaults: makeTestDefaults())
         XCTAssertTrue(settings.values.enabled)
         XCTAssertFalse(settings.values.usageAlerts)
         XCTAssertTrue(settings.values.showInMenuBar)
@@ -73,7 +73,7 @@ final class MicrophoneTests: XCTestCase {
 
     @MainActor
     func testTileOffByDefaultAndDetail() {
-        let store = QuickLayoutStore(defaults: UserDefaults(suiteName: "islet.test.mic.layout.\(UUID().uuidString)")!)
+        let store = QuickLayoutStore(defaults: makeTestDefaults())
         XCTAssertFalse(store.values.notchTiles.isEnabled(.microphone))
         XCTAssertFalse(store.values.panelTiles.isEnabled(.microphone))
         XCTAssertTrue(QuickTile.notchCandidates.contains(.microphone))

@@ -6,14 +6,8 @@ import Carbon.HIToolbox
 
 @MainActor
 final class SearchSettingsTests: XCTestCase {
-    private let suite = "IsletTests.search.\(UUID().uuidString)"
-
-    override func tearDown() async throws {
-        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
-    }
-
     func testDefaultsAndPersistence() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let defaults = makeTestDefaults()
         let settings = SearchSettings(defaults: defaults)
         XCTAssertEqual(settings.values.hotKey, KeyCombo(keyCode: UInt32(kVK_Space), carbonModifiers: UInt32(optionKey)))
         XCTAssertEqual(settings.values.hotKey?.displayString, "⌥Space")
@@ -28,7 +22,7 @@ final class SearchSettingsTests: XCTestCase {
     }
 
     func testOldSavedValuesKeepNewDefaults() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let defaults = makeTestDefaults()
         defaults.set(Data(#"{"enabled":false}"#.utf8), forKey: "search.v1")
         let settings = SearchSettings(defaults: defaults)
         XCTAssertFalse(settings.values.enabled)

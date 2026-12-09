@@ -56,7 +56,7 @@ final class AppVolumeTests: XCTestCase {
     }
 
     @MainActor func testAppVolumeTileOffByDefault() {
-        let store = QuickLayoutStore(defaults: UserDefaults(suiteName: "islet.test.av.\(UUID().uuidString)")!)
+        let store = QuickLayoutStore(defaults: makeTestDefaults())
         XCTAssertFalse(store.values.panelTiles.isEnabled(.appVolume))
         XCTAssertTrue(store.values.panelTiles.entries.map(\.id).contains(.appVolume))
     }

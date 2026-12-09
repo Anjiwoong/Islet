@@ -19,7 +19,7 @@ final class IslandPreviewTests: XCTestCase {
 
     /// 미리보기가 쓰는 뷰 모델은 노치 구성(탭 켜기·순서)을 바로 따른다.
     func testPreviewModelTracksLayoutLive() {
-        let layout = QuickLayoutStore(defaults: UserDefaults(suiteName: "IslandPreviewTests-\(UUID().uuidString)")!)
+        let layout = QuickLayoutStore(defaults: makeTestDefaults())
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("IslandPreviewTests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let model = IslandViewModel(geometry: IslandLayoutPreview.geometry, nowPlaying: NowPlayingCenter(),

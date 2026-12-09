@@ -6,14 +6,9 @@ import Carbon.HIToolbox
 @MainActor
 final class LauncherStoreTests: XCTestCase {
     private var defaults: UserDefaults!
-    private let suite = "IsletTests.\(UUID().uuidString)"
 
     override func setUp() async throws {
-        defaults = UserDefaults(suiteName: suite)
-    }
-
-    override func tearDown() async throws {
-        defaults.removePersistentDomain(forName: suite)
+        defaults = makeTestDefaults()
     }
 
     private let cmdT = KeyCombo(keyCode: UInt32(kVK_ANSI_T), carbonModifiers: UInt32(cmdKey | optionKey))
