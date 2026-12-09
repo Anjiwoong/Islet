@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- 하드닝 런타임에서 Apple Events 를 보내려면 필요 (재생 정보 AppleScript 폴백: 음악 앱 조회·제어). -->
+	<!-- 하드닝 런타임에서 Apple Events 를 보내려면 필요 (재생 정보 AppleScript 폴백: 음악 앱 조회·제어, 검색창의 휴지통 비우기·다크 모드 전환). -->
 	<key>com.apple.security.automation.apple-events</key>
 	<true/>
 	<!-- 라이브러리 검증 끄기: 자체 서명 인증서에는 팀 ID 가 없어, 하드닝 런타임의 라이브러리 검증이 같은 인증서로 서명한

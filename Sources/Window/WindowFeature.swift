@@ -62,6 +62,11 @@ public final class WindowFeature: NSObject, IsletFeature {
         return [root]
     }
 
+    /// 맨 앞 앱의 포커스 창에 정렬 동작 (검색창 등 다른 기능에서 부름).
+    public static func perform(_ action: WindowAction) {
+        WindowManager.perform(action)
+    }
+
     @objc private func menuAction(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let action = WindowAction(rawValue: raw) else { return }
         WindowManager.perform(action)

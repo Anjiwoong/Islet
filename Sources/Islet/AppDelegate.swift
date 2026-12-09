@@ -17,6 +17,7 @@ import Snippets
 import ColorPicker
 import Microphone
 import Display
+import Search
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -35,6 +36,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let colorPicker = ColorPickerFeature()
     let microphone = MicrophoneFeature()
     let display = DisplayFeature()
+    let search = SearchFeature()
+    let window = WindowFeature()
     lazy var apps = AppsFeature(launcher: launcher.store, inputSource: inputSource.store)
     lazy var notchLayout = LayoutFeature(kind: .notch) { [unowned self] in self.island.layoutPreview() }
     lazy var menuBarLayout = LayoutFeature(kind: .menuBar) { [unowned self] in AnyView(self.makePanel()) }
@@ -44,8 +47,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         general,
         apps,
         launcher,
+        search,
         inputSource,
-        WindowFeature(),
+        window,
         AppSwitcherFeature(),
         UninstallerFeature(),
         keepAwake,
@@ -72,7 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         clipboardHotKey: .init(get: { [unowned self] in self.clipboard.settings.values.hotKey },
                                set: { [unowned self] in self.clipboard.settings.values.hotKey = $0 }),
         openSettings: { [weak self] in self?.showSettings(page: "general") })
-    private let tools = QuickTools.shared
+    let tools = QuickTools.shared
     private lazy var updater = AppUpdater(controls: general.updates)
     private var cancellables: Set<AnyCancellable> = []
     private var terminationSignal: DispatchSourceSignal?
@@ -86,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         general.permissionUsage = Self.permissionUsage(features)
         general.onShowOnboarding = { [weak self] in self?.onboarding.show() }
         connectQuickTools()
+        connectSearch()
         if let dir = Snapshot.directory {
             renderSnapshots(to: dir)
             NSApp.terminate(nil)
@@ -223,7 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let router = SettingsRouter()
         tools.clipboardCount = 24
         tools.shelfCount = 3
-        for page in ["general", "apps", "window", "keepAwake", "clipboard", "island", "notchLayout", "menuBarLayout", "menuBarOrganizer", "screenshots", "downloads", "snippets", "colorPicker", "appVolume", "microphone", "display"] {
+        for page in ["general", "apps", "search", "window", "keepAwake", "clipboard", "island", "notchLayout", "menuBarLayout", "menuBarOrganizer", "screenshots", "downloads", "snippets", "colorPicker", "appVolume", "microphone", "display"] {
             router.selection = page
             if page == "apps" { apps.model.select(path: "/System/Applications/Calculator.app") }
             Snapshot.render(SettingsRootView(features: features, router: router), size: CGSize(width: 880, height: 600),
@@ -327,6 +332,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Snapshot.render(island.snapshotView(tab: .shelf, shelf: demoShelf), size: CGSize(width: 700, height: 240), name: "island-shelf", to: dir, titled: false)
         try? FileManager.default.removeItem(at: shelfDir)
         island.nowPlaying.setPreview(nil)
+        // 검색창: 초성 · 한영 오타 · 계산 · 단위 변환 · 웹 키워드 · 명령.
+        for (name, query) in [("initials", "ㄱㅅㄱ"), ("typo", "rPtksrl"), ("calc", "1,200*(3+4)+10%"), ("convert", "30평"),
+                              ("web", "g 날씨"), ("command", "창 정렬 왼"), ("empty", "")] {
+            Snapshot.render(SearchFeature.snapshotView(query: query), size: CGSize(width: 680, height: 500), name: "search-\(name)", to: dir, titled: false)
+        }
         Snapshot.render(AppSwitcherFeature.snapshotView(), size: CGSize(width: 6 * 120 + 5 * 10 + 32, height: 152),
                         name: "app-switcher", to: dir, titled: false)
         #endif
@@ -343,7 +353,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for permission in feature.requiredPermissions { usage[permission, default: []].append(feature.title) }
         }
         usage[.screenRecording, default: []].append("앱 스위처 창 미리보기 (선택)")
-        usage[.accessibility, default: []].append("볼륨·밝기 키를 아일랜드로 (선택)")
+        usage[.accessibility, default: []].append(contentsOf: ["볼륨·밝기 키를 아일랜드로 (선택)", "검색창의 열린 창 찾기·화면 잠금 (선택)"])
         usage[.inputMonitoring, default: []].append(contentsOf: ["키보드 청소 · 앱 스위처 키 입력 감지 (선택)"])
         usage[.bluetooth, default: []].append("아일랜드 기기 연결 알림 (선택)")
         return usage

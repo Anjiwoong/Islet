@@ -31,7 +31,7 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>다이내믹 아일랜드에 음악 앱의 재생 정보를 표시하고 재생을 제어하기 위해 필요합니다 (시스템 재생 정보를 읽을 수 없을 때만 사용).</string>
+	<string>다이내믹 아일랜드에 음악 앱의 재생 정보를 표시하고 재생을 제어하고(시스템 재생 정보를 읽을 수 없을 때만), 검색창의 휴지통 비우기·다크 모드 전환 명령을 실행하기 위해 필요합니다.</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>앱별 볼륨을 조절하기 위해 그 앱의 소리를 받아 볼륨을 바꿔 다시 내보냅니다. 소리는 저장하거나 보내지 않습니다.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>

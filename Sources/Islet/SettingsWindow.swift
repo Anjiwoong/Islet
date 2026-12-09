@@ -64,7 +64,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 enum SettingsLayout {
     static let groups: [[String]] = [
         ["general"],
-        ["apps", "inputSource", "window", "appSwitcher"],
+        ["apps", "search", "inputSource", "window", "appSwitcher"],
         ["uninstaller", "keepAwake", "keyboardClean", "clipboard", "snippets", "colorPicker", "appVolume", "microphone", "display"],
         ["island", "notchLayout", "menuBarLayout", "menuBarOrganizer"],
         ["screenshots", "downloads"],
@@ -93,6 +93,7 @@ enum SettingsLayout {
         case "colorPicker": .mint
         case "microphone": .red
         case "display": .blue
+        case "search": .indigo
         default: .gray
         }
     }

@@ -43,6 +43,8 @@ public final class QuickTools: ObservableObject {
     @Published public var micMuted = false
     /// 마이크 끄고 켜기 단축키 표시 ("⌃⌥⌘M", 없으면 빈 문자열).
     @Published public var micShortcut = ""
+    /// 검색창 단축키 표시 ("⌥Space", 꺼져 있으면 빈 문자열).
+    @Published public var searchShortcut = "⌥Space"
     /// 주 화면의 지금 해상도 (디스플레이 타일 부제목).
     @Published public var displaySummary = "해상도 바꾸기"
 
@@ -73,6 +75,8 @@ public final class QuickTools: ObservableObject {
     public var onPickColor: () -> Void = {}
     /// 마이크(기본 입력 장치) 끄고 켜기.
     public var onToggleMicMute: () -> Void = {}
+    /// 검색창 열기.
+    public var onOpenSearch: () -> Void = {}
     /// 기능 화면을 열 때 패널을 닫는 등 앱이 끼워 넣을 일.
     public var onWillNavigate: () -> Void = {}
 
@@ -111,6 +115,11 @@ public final class QuickTools: ObservableObject {
     public func openClipboard() {
         onWillNavigate()
         onOpenClipboard()
+    }
+
+    public func openSearch() {
+        onWillNavigate()
+        onOpenSearch()
     }
 
     public func openShelf() {
