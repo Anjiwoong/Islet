@@ -30,7 +30,7 @@ scripts/build-app.sh           # build.noindex/Islet.app 만 만들기 (설치·
 swift build && .build/debug/Islet --snapshot /tmp/islet-snap
 ```
 
-기능을 켜지 않고 설정 창의 모든 페이지, 첫 실행 안내, 메뉴바 패널, 펼친 아일랜드(음악·도구·보관함·알림), 날개 표시, 클립보드 팝업, 앱 스위처를 실제 뷰 코드 그대로 라이트/다크 PNG 로 저장하고 종료합니다. 알림·클립보드·보관함은 예시 데이터로 그리며 실제 기록은 건드리지 않습니다. 화면 캡처를 쓰므로 실행하는 터미널에 화면 기록 권한이 필요합니다. README 이미지는 이 스냅샷을 다듬어 `docs/images/` 에 둡니다. 일부만 다시 그리려면 `--snapshot-only <이름 접두어>` 를 더합니다(예: `--snapshot-only island-notice` 는 알림 카드 — 짧은 알림·긴 제목과 본문·사진·여러 개 쌓임·마우스 올림·노치 없는 화면).
+기능을 켜지 않고 설정 창의 모든 페이지, 첫 실행 안내, 메뉴바 패널, 펼친 아일랜드(음악·도구·보관함·알림), 날개 표시, 클립보드 팝업, 검색창, 앱 스위처를 실제 뷰 코드 그대로 라이트/다크 PNG 로 저장하고 종료합니다. 알림·클립보드·보관함은 예시 데이터로 그리며 실제 기록은 건드리지 않습니다. 화면 캡처를 쓰므로 실행하는 터미널에 화면 기록 권한이 필요합니다. README 이미지는 이 스냅샷을 다듬어 `docs/images/` 에 둡니다. 일부만 다시 그리려면 `--snapshot-only <이름 접두어>` 를 더합니다(예: `--snapshot-only island-notice` 는 알림 카드 — 짧은 알림·긴 제목과 본문·사진·여러 개 쌓임·마우스 올림·노치 없는 화면).
 
 ## 구조
 
@@ -57,6 +57,8 @@ Sources/
   Uninstaller/    앱 삭제
   KeepAwake/      잠자기 방지
   KeyboardClean/  키보드 청소
+  Search/         검색창: 초성·한영 자판 매칭, 순위 학습, 계산·단위 변환, 웹 키워드, 파일 검색(시스템 색인),
+                  시스템 명령, 시스템 검색 단축키 읽기·쓰기
   Display/        디스플레이별 해상도·주사율·HiDPI 전환 (공개 CoreGraphics API, 연결 방식은 IOKit 레지스트리 읽기)
 Tests/IsletTests/ 기능별 단위 테스트
 docs/             사용 안내서, 개발·릴리스 문서, README 이미지
@@ -68,7 +70,7 @@ docs/             사용 안내서, 개발·릴리스 문서, README 이미지
 - `makeSettingsView()` — 설정 창 페이지
 - `requiredPermissions` — 필요한 권한 (설정 창의 주황 점·배너·권한 표에 쓰임)
 
-새 기능을 더할 때는 `Package.swift` 의 `featureModules` 에 이름을 넣고, `Sources/Islet/AppDelegate.swift` 에서 기능 목록에 등록합니다. 설정은 `com.islet.app` UserDefaults 도메인에 기능별 키(`launcher.bindings`, `inputSource.rules`, `window.shortcuts`, `island.settings` 등)로 저장하고, 기록성 데이터는 `~/Library/Application Support/Islet/` 아래에 둡니다.
+새 기능을 더할 때는 `Package.swift` 의 `featureModules` 에 이름을 넣고, `Sources/Islet/AppDelegate.swift` 에서 기능 목록에 등록합니다. 설정은 `com.islet.app` UserDefaults 도메인에 기능별 키(`launcher.bindings`, `search.v1`, `inputSource.rules`, `window.shortcuts`, `island.settings` 등)로 저장하고, 기록성 데이터는 `~/Library/Application Support/Islet/` 아래에 둡니다.
 
 ## 문서 규칙
 
