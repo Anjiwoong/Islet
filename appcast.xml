@@ -7,6 +7,27 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Islet 업데이트</description>
     <language>ko</language>
     <item>
+      <title>Islet 1.5.1</title>
+      <pubDate>Wed, 09 Dec 2026 07:36:11 GMT</pubDate>
+      <sparkle:version>8</sparkle:version>
+      <sparkle:shortVersionString>1.5.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:fullReleaseNotesLink>https://github.com/Anjiwoong/Islet/releases/tag/v1.5.1</sparkle:fullReleaseNotesLink>
+      <description>&lt;p&gt;Islet 1.5.1 — 보고 있는 앱의 알림은 쌓지 않습니다.&lt;/p&gt;
+&lt;h3&gt;달라진 점&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;지금 보고 있는 앱에서 온 알림은 노치에 잠깐 보여 주기만 하고, 알림 목록과 개수에는 넣지 않습니다. 설정 › 아일랜드의 &amp;#x27;알림을 보낸 앱을 직접 열면&amp;#x27; 을 &amp;#x27;지우지 않고 읽음 표시만&amp;#x27; 으로 두면 읽음으로 넣고, &amp;#x27;그대로 두기&amp;#x27; 면 이전처럼 쌓입니다.&lt;/li&gt;
+&lt;li&gt;알림이 쌓인 앱을 앞으로 가져오면 기다리지 않고 바로 그 앱 알림을 지우거나 읽음으로 표시합니다. 이전에는 1.5초쯤 머물러야 정리됐습니다.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3&gt;설치&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;1.5.0 과 같은 인증서로 서명해 권한을 다시 켤 필요가 없습니다.&lt;/li&gt;
+&lt;li&gt;내려받은 Islet.zip 의 SHA-256 을 릴리스 페이지의 &amp;#x27;받은 파일 확인&amp;#x27; 값과 먼저 비교하세요 (터미널에서 shasum -a 256 Islet.zip).&lt;/li&gt;
+&lt;li&gt;요구 사항: Apple Silicon, macOS 14 이상 (앱별 볼륨은 macOS 14.2 이상).&lt;/li&gt;
+&lt;/ul&gt;</description>
+      <enclosure url="https://github.com/Anjiwoong/Islet/releases/download/v1.5.1/Islet.zip" length="6502956" type="application/octet-stream" sparkle:edSignature="lXiT5zpa+AGmH2KYv3Bid1WXcByLoDr1qHOfRzAiQeeUP/ArwJTODt9JuAci89W4A8YWNMvs+JMR+p9R1/1UAw=="></enclosure>
+    </item>
+    <item>
       <title>Islet 1.5.0</title>
       <pubDate>Wed, 09 Dec 2026 01:37:52 GMT</pubDate>
       <sparkle:version>7</sparkle:version>
@@ -210,6 +231,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: V3mak+WS7s5szhKTj+p4cLRYMCaVF0yIXx3CDJppFza3uVPjv0wRwQRN1Zy0dfBZHViRhGj1NFcZrULSc36tDw==
-length: 22324
+edSignature: tyCTslzJwngKir8tPSiyXMvK52zIQp/jcDi0+/fThX13o1oeLTfIcPna6VmuF1LNJTt9OXfxodCU3NwzkOzLDg==
+length: 24261
 -->
