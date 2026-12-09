@@ -20,30 +20,6 @@ public enum NotificationSeenBehavior: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// 앱이 잠깐 스쳐 지나간 것(⌘Tab)이 아니라 실제로 앞에 머문 것인지 판단 (순수 — 테스트 대상).
-public struct AppFocusDwell: Equatable, Sendable {
-    /// 이만큼 이상 앞에 있어야 '확인했다'고 본다.
-    public static let seconds: TimeInterval = 1.5
-    public private(set) var current: String?
-    public private(set) var since: Date?
-
-    public init() {}
-
-    /// 앱이 앞으로 왔을 때.
-    public mutating func activated(_ bundleIdentifier: String?, at date: Date) {
-        current = bundleIdentifier
-        since = date
-    }
-
-    /// 지금 앞에 있는 앱이 `seconds` 이상 머물렀으면 그 번들 ID (한 번만 돌려준다).
-    public mutating func settled(frontmost: String?, now: Date, seconds: TimeInterval = AppFocusDwell.seconds) -> String? {
-        guard let current, let since, frontmost == current, now.timeIntervalSince(since) >= seconds - 0.01 else { return nil }
-        self.current = nil
-        self.since = nil
-        return current
-    }
-}
-
 /// 아일랜드에 보여 준 다른 앱 알림 목록 (펼친 아일랜드 '알림' 탭).
 /// 알림 센터의 데이터베이스는 읽지 않고, 화면에 뜬 배너에서 읽은 것만 담는다.
 /// 이 Mac 에만 저장해(Application Support/Islet/Notifications) 재시작 후에도 최근 목록을 유지하며,
@@ -189,6 +165,23 @@ public final class NotificationInbox: ObservableObject {
         lastArrival = item.date
         prune()
         save()
+    }
+
+    /// 새 알림 받기. 보낸 앱이 지금 맨 앞(포커스된) 앱이면 사용자가 이미 보고 있으므로
+    /// `.remove` 는 목록에 쌓지 않고, `.markRead` 는 읽음으로 넣는다 (노치에 잠깐 띄우는 건 호출하는 쪽이 따로 한다).
+    /// 번들 ID 를 모르는 알림과 `.keep` 은 그대로 쌓는다. 목록에 들어갔으면 true.
+    @discardableResult
+    public func receive(_ item: Item, frontmostBundleIdentifier: String?, behavior: NotificationSeenBehavior) -> Bool {
+        var item = item
+        if let bid = item.appBundleIdentifier, bid == frontmostBundleIdentifier {
+            switch behavior {
+            case .remove: return false
+            case .markRead: item.isRead = true
+            case .keep: break
+            }
+        }
+        add(item)
+        return true
     }
 
     /// 하나 지우기. 알림 센터 배너가 아직 떠 있으면 그것도 닫는다 (닫았으면 true).

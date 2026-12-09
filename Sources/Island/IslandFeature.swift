@@ -37,8 +37,6 @@ public final class IslandFeature: IsletFeature {
     private let mediaKeys = MediaKeyController()
     private var eventObserver: NSObjectProtocol?
     private var activationObserver: NSObjectProtocol?
-    private var focusDwell = AppFocusDwell()
-    private var dwellWork: DispatchWorkItem?
     private var cancellables: Set<AnyCancellable> = []
 
     public init(settings: IslandSettings? = nil, inbox: NotificationInbox? = nil) {
@@ -142,7 +140,6 @@ public final class IslandFeature: IsletFeature {
         if let eventObserver { NotificationCenter.default.removeObserver(eventObserver) }
         if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
         activationObserver = nil
-        dwellWork?.cancel()
         eventObserver = nil
         cancellables.removeAll()
     }
@@ -184,7 +181,10 @@ public final class IslandFeature: IsletFeature {
         IsletLog.notifications.debug("배너 → 아일랜드: \(app?.bundleIdentifier ?? "앱 알 수 없음", privacy: .private)")
         let item = NotificationInbox.Item(appName: appName, appBundleIdentifier: app?.bundleIdentifier,
                                           title: banner.title, subtitle: banner.subtitle, body: banner.body, bannerID: banner.id)
-        inbox.add(item)
+        // 지금 보고 있는 앱의 알림은 노치에 잠깐 띄우기만 하고 목록·개수에는 쌓지 않는다 (설정에 따라).
+        let stored = inbox.receive(item, frontmostBundleIdentifier: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+                                   behavior: settings.values.seenBehavior)
+        if !stored { IsletLog.notifications.debug("보고 있는 앱의 알림 → 목록에 쌓지 않음") }
         if let bid = app?.bundleIdentifier { lastBanner[bid] = banner.id }
         // 전체 화면·펼친 상태·아일랜드 창 없음이면 알림 카드가 뜨지 않으므로 시스템 배너를 그대로 둔다.
         let now = Date()
@@ -205,20 +205,11 @@ public final class IslandFeature: IsletFeature {
         NSWorkspace.shared.openApplication(at: url, configuration: config)
     }
 
-    /// 알림을 보낸 앱이 앞으로 오면, 1.5초 넘게 머물 때(⌘Tab 으로 스쳐 지나간 게 아닐 때) 그 앱 알림을 지우거나 읽음 처리.
+    /// 알림을 보낸 앱이 앞으로 오면 바로 그 앱 알림을 목록에서 지우거나 읽음 처리 (설정에 따라).
     private func appActivated(_ bundleIdentifier: String?) {
-        dwellWork?.cancel()
-        focusDwell.activated(bundleIdentifier, at: Date())
         guard let bundleIdentifier, settings.values.seenBehavior != .keep, inbox.hasItems(from: bundleIdentifier) else { return }
-        let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-            guard let seen = self.focusDwell.settled(frontmost: front, now: Date()) else { return }
-            let n = self.inbox.appWasSeen(bundleIdentifier: seen, behavior: self.settings.values.seenBehavior)
-            IsletLog.notifications.debug("\(seen, privacy: .private) 을 열어 확인 → 알림 \(n)개 \(self.settings.values.seenBehavior.rawValue, privacy: .public)")
-        }
-        dwellWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + AppFocusDwell.seconds, execute: work)
+        let n = inbox.appWasSeen(bundleIdentifier: bundleIdentifier, behavior: settings.values.seenBehavior)
+        IsletLog.notifications.debug("\(bundleIdentifier, privacy: .private) 을 열어 확인 → 알림 \(n)개 \(self.settings.values.seenBehavior.rawValue, privacy: .public)")
     }
 
     /// 목록의 알림 열기: 배너가 아직 있으면 배너를 누른 것처럼(그 대화로), 아니면 앱을 연다.
@@ -323,7 +314,7 @@ struct IslandSettingsView: View {
                             ForEach(NotificationSeenBehavior.allCases, id: \.self) { Text($0.title).tag($0) }
                         } label: {
                             Text("알림을 보낸 앱을 직접 열면")
-                            Text("그 앱이 1.5초 넘게 앞에 있을 때만 처리합니다 (⌘Tab 으로 스쳐 지나갈 때는 그대로). 배지는 안 읽은 알림만 셉니다.")
+                            Text("앱을 앞으로 가져오면 바로 처리합니다. 그 앱을 보고 있는 중에 온 알림은 노치에 잠깐 보여 주기만 하고 목록에 쌓지 않습니다(읽음 표시만 고르면 읽음으로 넣음). 배지는 안 읽은 알림만 셉니다.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Picker("목록 보관 개수", selection: $settings.values.notificationKeepCount) {

@@ -142,16 +142,51 @@ final class NotificationSeenTests: XCTestCase {
         XCTAssertEqual(inbox.unreadCount, 1)
     }
 
-    func testDwellIgnoresQuickCommandTabPassThrough() {
-        let t0 = Date()
-        var dwell = AppFocusDwell()
-        dwell.activated("com.example.a", at: t0)
-        // ⌘Tab 으로 스쳐 지나감: 다른 앱이 앞에 있음
-        XCTAssertNil(dwell.settled(frontmost: "com.example.b", now: t0.addingTimeInterval(2)))
-        dwell.activated("com.example.a", at: t0)
-        XCTAssertNil(dwell.settled(frontmost: "com.example.a", now: t0.addingTimeInterval(0.5))) // 아직 짧음
-        XCTAssertEqual(dwell.settled(frontmost: "com.example.a", now: t0.addingTimeInterval(1.6)), "com.example.a")
-        XCTAssertNil(dwell.settled(frontmost: "com.example.a", now: t0.addingTimeInterval(3))) // 한 번만
+    private func incoming(_ app: String, _ title: String) -> NotificationInbox.Item {
+        .init(appName: app, appBundleIdentifier: "com.example.\(app)", title: title, subtitle: nil, body: nil)
+    }
+
+    func testFocusedAppNotificationIsNotStacked() {
+        let inbox = NotificationInbox()
+        XCTAssertFalse(inbox.receive(incoming("a", "1"), frontmostBundleIdentifier: "com.example.a", behavior: .remove))
+        XCTAssertTrue(inbox.items.isEmpty)
+        XCTAssertEqual(inbox.unreadCount, 0)
+        XCTAssertNil(inbox.lastArrival)
+    }
+
+    func testOtherAppNotificationStaysWhileAnotherAppIsFocused() {
+        let inbox = NotificationInbox()
+        XCTAssertTrue(inbox.receive(incoming("b", "1"), frontmostBundleIdentifier: "com.example.a", behavior: .remove))
+        XCTAssertFalse(inbox.receive(incoming("a", "2"), frontmostBundleIdentifier: "com.example.a", behavior: .remove))
+        XCTAssertEqual(inbox.items.map(\.title), ["1"])
+        XCTAssertEqual(inbox.unreadCount, 1)
+    }
+
+    func testUnknownAppNotificationIsAlwaysStacked() {
+        let inbox = NotificationInbox()
+        let item = NotificationInbox.Item(appName: "?", appBundleIdentifier: nil, title: "1", subtitle: nil, body: nil)
+        XCTAssertTrue(inbox.receive(item, frontmostBundleIdentifier: nil, behavior: .remove))
+        XCTAssertEqual(inbox.unreadCount, 1)
+    }
+
+    func testFocusedAppNotificationFollowsSeenSetting() {
+        let inbox = NotificationInbox()
+        XCTAssertTrue(inbox.receive(incoming("a", "read"), frontmostBundleIdentifier: "com.example.a", behavior: .markRead))
+        XCTAssertTrue(inbox.receive(incoming("a", "kept"), frontmostBundleIdentifier: "com.example.a", behavior: .keep))
+        XCTAssertEqual(inbox.items.map(\.title), ["kept", "read"])
+        XCTAssertEqual(inbox.unreadCount, 1)
+    }
+
+    func testFocusingAppRemovesOnlyItsStackedNotifications() {
+        let inbox = NotificationInbox()
+        inbox.receive(incoming("a", "1"), frontmostBundleIdentifier: "com.example.z", behavior: .remove)
+        inbox.receive(incoming("b", "2"), frontmostBundleIdentifier: "com.example.z", behavior: .remove)
+        inbox.receive(incoming("a", "3"), frontmostBundleIdentifier: "com.example.z", behavior: .remove)
+        XCTAssertEqual(inbox.unreadCount, 3)
+        // 사용자가 a 를 앞으로 가져옴
+        XCTAssertEqual(inbox.appWasSeen(bundleIdentifier: "com.example.a", behavior: .remove), 2)
+        XCTAssertEqual(inbox.items.map(\.title), ["2"])
+        XCTAssertEqual(inbox.unreadCount, 1)
     }
 
     func testSettingDefaultsToRemove() throws {
