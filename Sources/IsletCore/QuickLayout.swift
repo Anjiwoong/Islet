@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 메뉴바 패널·아일랜드 도구 탭에 놓을 수 있는 타일.
 public enum QuickTile: String, Codable, CaseIterable, Sendable {
-    case keepAwake, clipboard, shelf, keyboardClean, inputSource, uninstaller, appSettings, settings, systemStatus, appVolume, colorPicker, microphone, display
+    case keepAwake, clipboard, shelf, keyboardClean, inputSource, uninstaller, appSettings, settings, systemStatus, appVolume, colorPicker, microphone, display, search
 
     public var title: String {
         switch self {
@@ -19,6 +19,7 @@ public enum QuickTile: String, Codable, CaseIterable, Sendable {
         case .colorPicker: "색상 추출"
         case .microphone: "마이크"
         case .display: "디스플레이"
+        case .search: "검색창"
         }
     }
 
@@ -37,6 +38,7 @@ public enum QuickTile: String, Codable, CaseIterable, Sendable {
         case .colorPicker: "화면에서 색을 골라 코드 복사 (단축키와 같음)"
         case .microphone: "입력 장치 음소거 끄고 켜기 (단축키와 같음)"
         case .display: "디스플레이마다 해상도·HiDPI 바꾸기"
+        case .search: "앱·파일·계산·명령 검색창 열기 (단축키와 같음)"
         }
     }
 
@@ -55,6 +57,7 @@ public enum QuickTile: String, Codable, CaseIterable, Sendable {
         case .colorPicker: "eyedropper"
         case .microphone: "mic.fill"
         case .display: "display"
+        case .search: "magnifyingglass"
         }
     }
 
@@ -73,15 +76,16 @@ public enum QuickTile: String, Codable, CaseIterable, Sendable {
         case .colorPicker: .mint
         case .microphone: .red
         case .display: .blue
+        case .search: .indigo
         }
     }
 
     /// 아일랜드 도구 탭에 놓을 수 있는 타일 (보관함은 아일랜드에 따로 탭이 있다).
     public static let notchCandidates: [QuickTile] = [.keepAwake, .clipboard, .keyboardClean, .inputSource, .uninstaller, .appSettings, .settings,
-                                                      .systemStatus, .colorPicker, .microphone, .display]
+                                                      .systemStatus, .colorPicker, .microphone, .display, .search]
     /// 메뉴바 패널에 놓을 수 있는 타일 (설정·업데이트 확인·종료는 패널 아래 줄에 항상 있다).
     public static let panelCandidates: [QuickTile] = [.keepAwake, .clipboard, .shelf, .keyboardClean, .inputSource, .uninstaller, .appSettings,
-                                                      .systemStatus, .appVolume, .colorPicker, .microphone, .display]
+                                                      .systemStatus, .appVolume, .colorPicker, .microphone, .display, .search]
 }
 
 /// 펼친 아일랜드의 화면. 펼친 패널 둘레에 동그란 버튼으로 놓이며, 눌러서 패널 안 화면을 바꾼다.
@@ -217,13 +221,14 @@ public final class QuickLayoutStore: ObservableObject {
                                     .init(id: .uninstaller, enabled: false), .init(id: .appSettings, enabled: false),
                                     .init(id: .settings, enabled: false), .init(id: .systemStatus, enabled: false),
                                     .init(id: .colorPicker, enabled: false), .init(id: .microphone, enabled: false),
-                                    .init(id: .display, enabled: false)]),
+                                    .init(id: .display, enabled: false), .init(id: .search, enabled: false)]),
             panelTiles: LayoutList([.init(id: .keepAwake, enabled: true), .init(id: .clipboard, enabled: true),
                                     .init(id: .shelf, enabled: true), .init(id: .keyboardClean, enabled: true),
                                     .init(id: .inputSource, enabled: false), .init(id: .uninstaller, enabled: false),
                                     .init(id: .appSettings, enabled: false), .init(id: .systemStatus, enabled: false),
                                     .init(id: .appVolume, enabled: false), .init(id: .colorPicker, enabled: false),
-                                    .init(id: .microphone, enabled: false), .init(id: .display, enabled: false)]),
+                                    .init(id: .microphone, enabled: false), .init(id: .display, enabled: false),
+                                    .init(id: .search, enabled: false)]),
             islandTabs: LayoutList([.init(id: .music, enabled: true), .init(id: .tools, enabled: true), .init(id: .shelf, enabled: true),
                                     .init(id: .screenshots, enabled: true), .init(id: .downloads, enabled: true), .init(id: .alerts, enabled: true),
                                     .init(id: .system, enabled: false)]))

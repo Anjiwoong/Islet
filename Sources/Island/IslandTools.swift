@@ -203,6 +203,7 @@ struct IslandToolsTab: View {
                       symbol: tools.micMuted ? "mic.slash.fill" : "mic.fill", tint: tools.micMuted ? .red : .gray) { tools.toggleMicMute() }
         case .systemStatus: smallTile("시스템 상태", detail: "CPU·메모리·네트워크", symbol: tile.symbol, tint: tile.tint) { tools.onShowSystemStatus() }
         case .display: smallTile("디스플레이", detail: "해상도", symbol: tile.symbol, tint: tile.tint) { tools.openSettings(page: "display") }
+        case .search: smallTile("검색창", detail: tools.searchShortcut, symbol: tile.symbol, tint: tile.tint) { tools.openSearch() }
         }
     }
 

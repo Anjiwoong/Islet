@@ -216,6 +216,8 @@ struct MenuBarPanel: View {
             mediumTile(tile, subtitle: showDisplay ? "눌러서 닫기" : tools.displaySummary, active: showDisplay) {
                 withAnimation(.easeInOut(duration: 0.18)) { showDisplay.toggle() }
             }
+        case .search:
+            mediumTile(tile, subtitle: tools.searchShortcut.isEmpty ? "눌러서 열기" : "\(tools.searchShortcut) 로 열기") { tools.openSearch() }
         case .systemStatus:
             mediumTile(tile, subtitle: showSystem ? "눌러서 닫기" : "눌러서 보기", active: showSystem) {
                 withAnimation(.easeInOut(duration: 0.18)) { showSystem.toggle() }
