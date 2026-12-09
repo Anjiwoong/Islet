@@ -81,6 +81,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 메뉴바 상주 앱이므로 창이 없어도 시스템이 자동 종료(automatic/sudden termination)하지 않게 한다.
         ProcessInfo.processInfo.disableAutomaticTermination("Islet 은 메뉴바에 상주하는 앱입니다")
         ProcessInfo.processInfo.disableSuddenTermination()
+        // 보이지 않는 메인 메뉴: 설정 창 등 일반 창에서 ⌘W·⌘C/⌘V·⌘, 같은 표준 단축키가 동작하게 (HiddenMainMenu 참고).
+        NSApp.mainMenu = HiddenMainMenu(settingsTarget: self, settingsAction: #selector(openSettings))
         general.permissionUsage = Self.permissionUsage(features)
         general.onShowOnboarding = { [weak self] in self?.onboarding.show() }
         connectQuickTools()

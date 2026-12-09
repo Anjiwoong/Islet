@@ -30,9 +30,9 @@ struct IslandScreen {
 
     func geometry(placement: IslandPlacement) -> IslandGeometry {
         // "디스플레이마다 별도 Spaces" 를 끄면 주 화면에만 메뉴바가 있어 다른 화면은 높이가 0 으로 나온다.
-        // 그때는 주 메뉴바 높이를 쓴다.
-        let fallback = NSApp.mainMenu?.menuBarHeight ?? 0
-        let height = menuBarHeight > 0 ? menuBarHeight : (fallback > 0 ? fallback : NSStatusBar.system.thickness)
+        // 그때는 상태 막대 높이를 쓴다. (NSApp.mainMenu?.menuBarHeight 는 단축키용 숨은 메인 메뉴가 생기면서 값이
+        // 달라지므로 쓰지 않는다 — 메인 메뉴가 없던 때 실제로 쓰이던 값이 이것이다.)
+        let height = menuBarHeight > 0 ? menuBarHeight : NSStatusBar.system.thickness
         return IslandGeometry(screenFrame: screen.frame, notch: notchSize, menuBarHeight: height, placement: placement)
     }
 
