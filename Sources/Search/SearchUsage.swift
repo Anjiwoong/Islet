@@ -77,9 +77,12 @@ public struct SearchUsage: Codable, Equatable, Sendable {
 
     /// 검색어 없이 열었을 때 보여 줄 항목 키 (자주·최근 쓴 순).
     public func frequentItems(limit: Int, now: Date = Date()) -> [String] {
-        byItem.map { ($0.key, Double($0.value.count) * Self.decay($0.value, now: now)) }
-            .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }
-            .prefix(limit).map(\.0)
+        // 타입을 적어 둔다: 한 식으로 묶으면 CI 의 Swift 컴파일러가 타입 추론 시간 초과로 실패한다.
+        let scored: [(key: String, score: Double)] = byItem.map { entry in
+            (key: entry.key, score: Double(entry.value.count) * Self.decay(entry.value, now: now))
+        }
+        let ordered = scored.sorted { a, b in a.score != b.score ? a.score > b.score : a.key < b.key }
+        return ordered.prefix(limit).map { $0.key }
     }
 
     static func decay(_ record: Record, now: Date) -> Double {
