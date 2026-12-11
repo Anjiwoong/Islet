@@ -86,7 +86,7 @@ public final class IslandFeature: IsletFeature {
         settings.onChange = { [weak self] in self?.applySettings() }
         eventObserver = NotificationCenter.default.addObserver(forName: IsletEvents.notification, object: nil, queue: .main) { [weak self] note in
             guard let event = IsletEvents.event(from: note) else { return }
-            MainActor.assumeIsolated { self?.manager.show(event) }
+            MainActor.assumeIsolated { _ = self?.manager.show(event) }
         }
         nowPlaying.onTrackChange = { info in
             IsletEvents.post(IsletEvent(kind: .music, symbol: "music.note", title: info.title, detail: info.artist))
@@ -99,6 +99,12 @@ public final class IslandFeature: IsletFeature {
             .store(in: &cancellables)
         inbox.$items
             .map { $0.contains { !$0.isRead } }
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.manager.nowPlayingChanged() }
+            .store(in: &cancellables)
+        // 방해금지를 켜고 끄면 접힌 노치 모양(재생·알림 날개)을 다시 정한다.
+        QuietMode.shared.$isOn
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.manager.nowPlayingChanged() }
@@ -189,7 +195,8 @@ public final class IslandFeature: IsletFeature {
         // 전체 화면·펼친 상태·아일랜드 창 없음이면 알림 카드가 뜨지 않으므로 시스템 배너를 그대로 둔다.
         let now = Date()
         shownBannerIDs = shownBannerIDs.filter { now.timeIntervalSince($0.value) < 15 * 60 }
-        if manager.canShowNow(.appNotification) { shownBannerIDs[banner.id] = now }
+        // 방해금지 중에는 카드를 띄우지 않고 목록에만 조용히 쌓으므로, 시스템 배너 숨기기를 켰다면 배너도 숨긴다.
+        if manager.canShowNow(.appNotification) || QuietMode.shared.isOn { shownBannerIDs[banner.id] = now }
         IsletEvents.post(IsletEvent(kind: .appNotification, symbol: "app.badge.fill", title: banner.title,
                                     detail: item.message.isEmpty ? nil : item.message,
                                     appBundleIdentifier: app?.bundleIdentifier,
@@ -251,6 +258,24 @@ public final class IslandFeature: IsletFeature {
     }
 }
 
+/// 설정 › 아일랜드 맨 위의 방해금지 토글.
+struct QuietModeSection: View {
+    @ObservedObject var quiet = QuietMode.shared
+
+    var body: some View {
+        Section {
+            Toggle(isOn: $quiet.isOn) {
+                Label("방해금지", systemImage: quiet.isOn ? "moon.fill" : "moon")
+                Text("켜 둔 동안 다른 앱 알림·곡 변경·충전·기기 연결·받은 파일·마이크 사용·입력기 자동 전환으로 노치가 저절로 뜨거나 넓어지지 않습니다. 알림은 목록에 조용히 쌓이고, 마우스를 올리거나 클릭하면 평소처럼 펼쳐집니다. 볼륨·밝기 키처럼 직접 누른 키의 표시는 그대로 보입니다.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        } footer: {
+            Text("메뉴바 아이콘을 오른쪽 클릭한 메뉴, 메뉴바 패널, 펼친 아일랜드 오른쪽 위의 달 버튼으로도 켜고 끌 수 있습니다. 켜져 있으면 메뉴바 아이콘에 달이 보입니다.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
 struct IslandSettingsView: View {
     @ObservedObject var settings: IslandSettings
     @ObservedObject var nowPlaying: NowPlayingCenter
@@ -264,6 +289,7 @@ struct IslandSettingsView: View {
                 .foregroundStyle(.secondary)
 
             Form {
+                QuietModeSection()
                 Section("화면") {
                     ForEach(screens, id: \.id) { screen in
                         Toggle(isOn: Binding(get: { settings.isEnabled(screen: screen.id, hasNotch: screen.hasNotch) },

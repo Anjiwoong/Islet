@@ -404,12 +404,15 @@ final class IslandManager {
     let shelf: ShelfStore
     let screenshots: ScreenshotStore
     let downloads: DownloadsStore
+    /// 방해금지: 켜 둔 동안 저절로 생긴 이벤트는 띄우지 않는다 (`show` 한 곳에서 거름).
+    let quiet: QuietMode
     /// 알림을 눌렀을 때 (번들 ID) — 기능이 연결.
     var onOpenApp: ((String) -> Void)?
 
     init(settings: IslandSettings, nowPlaying: NowPlayingCenter, inbox: NotificationInbox, shelf: ShelfStore, screenshots: ScreenshotStore,
-         downloads: DownloadsStore) {
+         downloads: DownloadsStore, quiet: QuietMode? = nil) {
         self.downloads = downloads
+        self.quiet = quiet ?? .shared
         self.settings = settings
         self.nowPlaying = nowPlaying
         self.inbox = inbox
@@ -656,12 +659,21 @@ final class IslandManager {
 
     /// 마지막으로 확인한 전체 화면 상태로 판단 (다시 확인하지 않음).
     func canShowCached(_ kind: IsletEvent.Kind) -> Bool {
-        SystemBannerPolicy.islandCanShow(kindEnabled: settings.shows(kind), islands: controllers.values.map(\.displayState))
+        SystemBannerPolicy.islandCanShow(kindEnabled: settings.shows(kind) && QuietModePolicy.allowsShow(kind, quiet: quiet.isOn),
+                                         islands: controllers.values.map(\.displayState))
     }
 
-    func show(_ event: IsletEvent) {
-        guard settings.shows(event.kind) else { return }
-        if event.kind == .music && !settings.values.showMusic { return }
+    /// 이 이벤트를 띄울지: 종류별 표시 설정, 음악 표시, 방해금지 (노치가 저절로 뜨는 모든 경로가 여기를 지난다).
+    static func accepts(_ event: IsletEvent, settings: IslandSettings, quiet: Bool) -> Bool {
+        guard settings.shows(event.kind) else { return false }
+        if event.kind == .music && !settings.values.showMusic { return false }
+        return QuietModePolicy.allowsShow(event.kind, quiet: quiet)
+    }
+
+    /// - Returns: 띄웠으면 true (방해금지·표시 설정으로 걸렀으면 false).
+    @discardableResult
+    func show(_ event: IsletEvent) -> Bool {
+        guard Self.accepts(event, settings: settings, quiet: quiet.isOn) else { return false }
         // 알림 카드가 떠 있는 동안 또 알림이 오면 새 알림으로 바꾸고 쌓인 수를 늘린다.
         noticeStack = IslandNotice.usesCard(event) && currentEvent.map(IslandNotice.usesCard) == true ? noticeStack + 1 : 0
         currentEvent = event
@@ -676,6 +688,7 @@ final class IslandManager {
             scheduleEnd(after: duration)
         }
         updateHover()
+        return true
     }
 
     private func updateFullscreen() {

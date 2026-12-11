@@ -5,9 +5,9 @@ import Island
 
 // MARK: - 메뉴바 아이콘 (템플릿 이미지)
 
-/// 메뉴바 아이콘 상태: 평소 / 잠자기 방지 켜짐 / 키보드 청소 중 / 마이크 꺼짐.
+/// 메뉴바 아이콘 상태: 평소 / 잠자기 방지 켜짐 / 키보드 청소 중 / 마이크 꺼짐 / 방해금지.
 enum StatusIconState: Equatable {
-    case normal, keepAwake, keyboardClean, micMuted
+    case normal, keepAwake, keyboardClean, micMuted, quiet
 
     var accessibilityLabel: String {
         switch self {
@@ -15,13 +15,14 @@ enum StatusIconState: Equatable {
         case .keepAwake: "Islet — 잠자기 방지 켜짐"
         case .keyboardClean: "Islet — 키보드 청소 중"
         case .micMuted: "Islet — 마이크 꺼짐"
+        case .quiet: "Islet — 방해금지 켜짐"
         }
     }
 }
 
 enum StatusIcon {
     /// 캡슐(아일랜드) + 오른쪽 점(작은 섬). 잠자기 방지는 채운 캡슐에서 컵 모양을 뺀 것, 청소 중은 점선 캡슐,
-    /// 마이크 꺼짐은 채운 캡슐에서 사선 그은 마이크 모양을 뺀 것.
+    /// 마이크 꺼짐은 채운 캡슐에서 사선 그은 마이크 모양을 뺀 것, 방해금지는 채운 캡슐에서 달 모양을 뺀 것.
     static func image(_ state: StatusIconState) -> NSImage {
         let size = NSSize(width: 24, height: 16)
         let image = NSImage(size: size, flipped: false) { _ in
@@ -34,10 +35,10 @@ enum StatusIcon {
                 if state == .keyboardClean { path.setLineDash([2.6, 1.8], count: 2, phase: 0) }
                 path.stroke()
                 NSBezierPath(ovalIn: NSRect(x: 15.6, y: 6.2, width: 3.6, height: 3.6)).fill()
-            case .keepAwake, .micMuted:
+            case .keepAwake, .micMuted, .quiet:
                 let filled = NSBezierPath(roundedRect: capsule.insetBy(dx: -0.5, dy: -0.75), xRadius: 5, yRadius: 5)
                 filled.fill()
-                let symbol = state == .micMuted ? "mic.slash.fill" : "cup.and.saucer.fill"
+                let symbol = state == .micMuted ? "mic.slash.fill" : state == .quiet ? "moon.fill" : "cup.and.saucer.fill"
                 if let cup = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
                     .withSymbolConfiguration(.init(pointSize: 8, weight: .bold)) {
                     let cupSize = cup.size
@@ -131,6 +132,7 @@ struct MenuBarPanel: View {
     @ObservedObject var tools: QuickTools
     @ObservedObject var nowPlaying: NowPlayingCenter
     @ObservedObject private var permissions = PermissionMonitor.shared
+    @ObservedObject private var quiet = QuietMode.shared
     /// 권한 → 그 권한이 꼭 필요한 기능 수 (빠진 권한 요약용).
     let requiredPermissions: [Permission]
 
@@ -170,6 +172,8 @@ struct MenuBarPanel: View {
             }
             Divider().padding(.top, 2)
             VStack(spacing: 0) {
+                MenuRow(title: quiet.isOn ? "방해금지 끄기" : "방해금지 켜기", symbol: quiet.isOn ? "moon.fill" : "moon",
+                        shortcut: quiet.isOn ? "켜짐" : "") { quiet.toggle() }
                 MenuRow(title: "설정…", symbol: "gearshape", shortcut: "⌘,") { tools.openSettings() }
                 MenuRow(title: "업데이트 확인…", symbol: "arrow.triangle.2.circlepath", shortcut: "") { tools.checkForUpdates() }
                 MenuRow(title: "Islet 종료", symbol: "power", shortcut: "⌘Q") { NSApp.terminate(nil) }

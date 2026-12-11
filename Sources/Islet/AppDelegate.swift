@@ -140,10 +140,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                      requiredPermissions: features.flatMap(\.requiredPermissions))
     }
 
-    /// 상태를 알리는 기능(키보드 청소 > 마이크 꺼짐 > 잠자기 방지)이 켜져 있으면 그 아이콘, 아니면 기본 아이콘.
+    /// 상태를 알리는 기능(키보드 청소 > 마이크 꺼짐 > 방해금지 > 잠자기 방지)이 켜져 있으면 그 아이콘, 아니면 기본 아이콘.
     private func updateStatusIcon() {
         let state: StatusIconState = keyboardClean.isActive ? .keyboardClean
             : microphone.showsMutedStatus ? .micMuted
+            : QuietMode.shared.isOn ? .quiet
             : keepAwake.controller.isActive ? .keepAwake : .normal
         menuBar?.setIcon(state)
     }
@@ -154,6 +155,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let settings = NSMenuItem(title: "설정…", action: #selector(openSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
+        let quiet = NSMenuItem(title: "방해금지", action: #selector(toggleQuietMode), keyEquivalent: "")
+        quiet.target = self
+        quiet.state = QuietMode.shared.isOn ? .on : .off
+        quiet.image = NSImage(systemSymbolName: "moon", accessibilityDescription: nil)
+        menu.addItem(quiet)
         general.makeMenuItems().forEach(menu.addItem)
         let update = NSMenuItem(title: "업데이트 확인…", action: #selector(checkForUpdates), keyEquivalent: "")
         update.target = self
@@ -162,6 +168,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Islet 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         return menu
+    }
+
+    @objc private func toggleQuietMode() {
+        QuietMode.shared.toggle()
     }
 
     /// 메뉴바 패널·아일랜드 도구 탭이 쓰는 공용 모델에 각 기능의 상태와 동작을 연결한다.
@@ -340,7 +350,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Snapshot.render(AppSwitcherFeature.snapshotView(), size: CGSize(width: 6 * 120 + 5 * 10 + 32, height: 152),
                         name: "app-switcher", to: dir, titled: false)
         #endif
-        for state in [StatusIconState.normal, .keepAwake, .keyboardClean, .micMuted] {
+        for state in [StatusIconState.normal, .keepAwake, .keyboardClean, .micMuted, .quiet] {
             let icon = Image(nsImage: StatusIcon.image(state)).resizable().frame(width: 72, height: 48)
             Snapshot.render(icon.padding(8), size: CGSize(width: 88, height: 64), name: "statusicon-\(state)", to: dir, titled: false)
         }

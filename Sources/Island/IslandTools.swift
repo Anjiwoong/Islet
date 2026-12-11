@@ -130,7 +130,28 @@ struct IslandStatusStrip: View {
             if let music = nowPlaying.info, model.showMusic {
                 EqualizerBars(isPlaying: music.isPlaying).frame(width: 14, height: 11)
             }
+            QuietModeButton(quiet: model.quiet)
         }
+    }
+}
+
+/// 펼친 아일랜드 머리줄 오른쪽 끝의 작은 달 버튼: 방해금지 켜고 끄기 (켜져 있으면 채운 달로 강조).
+struct QuietModeButton: View {
+    @ObservedObject var quiet: QuietMode
+    @State private var hovering = false
+
+    var body: some View {
+        Button { quiet.toggle() } label: {
+            Image(systemName: quiet.isOn ? "moon.fill" : "moon")
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(quiet.isOn ? Color.purple : Color.white.opacity(hovering ? 0.85 : 0.45))
+                .frame(width: 18, height: 18)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(quiet.isOn ? "방해금지 켜짐 — 눌러서 끄기" : "방해금지 켜기 (알림·곡 변경으로 노치가 저절로 뜨지 않음)")
+        .accessibilityLabel(quiet.isOn ? "방해금지 끄기" : "방해금지 켜기")
     }
 }
 

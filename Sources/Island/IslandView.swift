@@ -37,6 +37,8 @@ final class IslandViewModel: ObservableObject {
     /// 탭 표시·순서 (설정 › 노치 구성).
     let layout: QuickLayoutStore
     let tools = QuickTools.shared
+    /// 방해금지 (켜 두면 접힌 노치가 재생·알림·보관 개수로 넓어지지 않는다).
+    var quiet = QuietMode.shared
     var inbox = NotificationInbox()
     var screenshots = ScreenshotStore(defaults: nil)
     var downloads = DownloadsStore(defaults: nil)
@@ -57,8 +59,10 @@ final class IslandViewModel: ObservableObject {
     var shelfCount: Int { shelfEnabled ? shelf.items.count : 0 }
     /// 접힌 노치 옆 안 읽은 알림 개수 (배지를 끄면 0).
     var unreadCount: Int { showUnreadBadge ? inbox.unreadCount : 0 }
-    /// 접힌 상태에서 노치 양옆을 넓힐 일이 있는지 (재생 중·보관 중·안 읽은 알림).
-    var hasCollapsedActivity: Bool { music?.isPlaying == true || shelfCount > 0 || unreadCount > 0 }
+    /// 접힌 상태에서 노치 양옆을 넓힐 일이 있는지 (재생 중·보관 중·안 읽은 알림). 방해금지 중에는 넓히지 않는다.
+    var hasCollapsedActivity: Bool {
+        QuietModePolicy.allowsCollapsedActivity(quiet: quiet.isOn) && (music?.isPlaying == true || shelfCount > 0 || unreadCount > 0)
+    }
 
     /// 펼친 아일랜드 화면(둘레 버튼): 노치 구성에서 켠 것을 그 순서대로.
     /// 보관함은 기능을 켰을 때만, 스크린샷·알림은 담긴 것이 있을 때만.
