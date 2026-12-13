@@ -7,6 +7,34 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Islet 업데이트</description>
     <language>ko</language>
     <item>
+      <title>Islet 1.6.1</title>
+      <pubDate>Sun, 13 Dec 2026 07:10:43 GMT</pubDate>
+      <sparkle:version>10</sparkle:version>
+      <sparkle:shortVersionString>1.6.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:fullReleaseNotesLink>https://github.com/Anjiwoong/Islet/releases/tag/v1.6.1</sparkle:fullReleaseNotesLink>
+      <description>&lt;p&gt;Islet 1.6.1 — 메뉴바를 가리지 않는 노치, 누르기 쉬운 음악 컨트롤.&lt;/p&gt;
+&lt;h3&gt;달라진 점&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;노래가 재생되는 동안에도 접힌 노치는 평소 모양 그대로입니다. 노치 양옆에 앨범 커버와 재생 표시를 계속 띄우지 않으므로 앱 메뉴와 메뉴바 아이콘을 가리지 않습니다. 곡이 바뀔 때 잠깐 뜨는 표시와 펼친 아일랜드의 음악 컨트롤은 그대로입니다.&lt;/li&gt;
+&lt;li&gt;읽지 않은 알림이나 선반의 파일을 알리는 표시는 노치 왼쪽에만, 아이콘과 개수만큼만 작게 나옵니다. 노치 오른쪽 메뉴바 아이콘을 더는 가리지 않습니다.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3&gt;고친 점&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;펼친 아일랜드의 이전·재생·다음 버튼을 넉넉하게 누를 수 있습니다. 버튼 사이나 둘레를 눌러도 됩니다. 진행 막대도 위아래로 넉넉하게 잡힙니다.&lt;/li&gt;
+&lt;li&gt;펼친 아일랜드는 커서가 안에 있는 동안 닫히지 않습니다. 버튼 사이·앨범 커버·여백을 눌러도 닫히지 않고, 커서가 영역을 벗어난 뒤 0.4초가 지나야 접힙니다(그 사이 돌아오면 그대로). 진행 막대를 끄는 중에는 밖으로 나가도 닫히지 않습니다.&lt;/li&gt;
+&lt;li&gt;곡 변경 표시에 커서를 올려 두면 사라지지 않습니다.&lt;/li&gt;
+&lt;li&gt;메뉴바 정리: 늘어난 구분선을 아이콘 하나로 세던 문제를 고쳤습니다.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3&gt;설치&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;1.6.0 과 같은 인증서로 서명해 권한을 다시 켤 필요가 없습니다.&lt;/li&gt;
+&lt;li&gt;내려받은 Islet.zip 의 SHA-256 을 릴리스 페이지의 &amp;#x27;받은 파일 확인&amp;#x27; 값과 먼저 비교하세요 (터미널에서 shasum -a 256 Islet.zip).&lt;/li&gt;
+&lt;li&gt;요구 사항: Apple Silicon, macOS 14 이상 (앱별 볼륨은 macOS 14.2 이상).&lt;/li&gt;
+&lt;/ul&gt;</description>
+      <enclosure url="https://github.com/Anjiwoong/Islet/releases/download/v1.6.1/Islet.zip" length="6533727" type="application/octet-stream" sparkle:edSignature="9RCW9xraDWODzUJa/ELWqht1bnpohosXoMkQrPebWSZT+H06MnqPwCLOc9LQV38/TWIM8RiLBAciA9rBCb0rDA=="></enclosure>
+    </item>
+    <item>
       <title>Islet 1.6.0</title>
       <pubDate>Fri, 11 Dec 2026 06:41:06 GMT</pubDate>
       <sparkle:version>9</sparkle:version>
@@ -253,6 +281,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: XjPImN+COWavh5m/74ieiqZuw/qA5j58ufs1Ni8A8GuVXthVhNk3+6otOHJEwLON9Uw6LFVCwWW5t0UuUnRrBA==
-length: 26483
+edSignature: jvg/GKBKyqnRBkQ8LISts8EmwxFNr2L2q+qmWoeYPsZYQb+pcK4m8mD39CwFz9YCbms9c9yt1zf2O++DdEK9Ag==
+length: 29242
 -->
