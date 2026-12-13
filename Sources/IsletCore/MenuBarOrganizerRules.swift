@@ -27,6 +27,11 @@ public enum MenuBarOrganizerRules {
     /// 아이콘이 구분선 왼쪽(숨김 영역)인지. 메뉴바 아이콘은 오른쪽에서 왼쪽으로 쌓인다.
     public static func isHidden(iconMidX: CGFloat, separatorMinX: CGFloat) -> Bool { iconMidX < separatorMinX }
 
+    /// 메뉴바 아이콘 목록에서 이 항목이 메뉴바 정리의 구분선 자신인지 (위치·폭이 같으면).
+    public static func isSeparator(_ frame: CGRect, separator: CGRect) -> Bool {
+        abs(frame.minX - separator.minX) < 2 && abs(frame.width - separator.width) < 2
+    }
+
     /// 노치 오른쪽에 들어갈 수 있는 폭보다 아이콘이 많으면 몇 pt 넘치는지 (0 = 다 들어감).
     public static func overflow(iconWidths: [CGFloat], spacing: CGFloat = 4, available: CGFloat) -> CGFloat {
         let total = iconWidths.reduce(0, +) + spacing * CGFloat(max(0, iconWidths.count - 1))

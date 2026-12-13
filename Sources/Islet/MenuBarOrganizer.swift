@@ -377,8 +377,13 @@ struct MenuBarOrganizerSettingsView: View {
     private var notchNote: String? {
         guard let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }),
               let right = screen.auxiliaryTopRightArea?.width else { return nil }
-        let sep = settings.values.enabled ? organizer.separatorFrame?.minX : nil
-        let visible = icons.filter { icon in icon.frame.width < 1000 && !(sep.map { MenuBarOrganizerRules.isHidden(iconMidX: icon.frame.midX, separatorMinX: $0) } ?? false) }
+        let separator = settings.values.enabled ? organizer.separatorFrame : nil
+        // 숨김 영역 아이콘과, 숨기는 동안 길게 늘어난 구분선 자신은 빼고 센다.
+        let visible = icons.filter { icon in
+            icon.frame.width < 1000
+                && !(separator.map { MenuBarOrganizerRules.isSeparator(icon.frame, separator: $0) } ?? false)
+                && !(separator.map { MenuBarOrganizerRules.isHidden(iconMidX: icon.frame.midX, separatorMinX: $0.minX) } ?? false)
+        }
         // 메뉴바 오른쪽 끝의 시계·제어 센터 몫은 대략 빼고 본다.
         let over = MenuBarOrganizerRules.overflow(iconWidths: visible.map(\.frame.width), available: right - 120)
         return over > 0 ? "노치 화면에서 아이콘 약 \(Int((over / 30).rounded(.up)))개가 노치에 가려질 수 있습니다. 덜 쓰는 아이콘을 구분선 왼쪽으로 옮겨 보세요." : nil

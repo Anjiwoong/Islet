@@ -235,29 +235,37 @@ struct IslandView: View {
     @ViewBuilder
     private var collapsed: some View {
         if model.geometry.attachedToTop {
-            // 노치 모양: 가운데는 비워 두고(실제 노치 자리), 재생 중·보관 중일 때만 양옆 날개에
-            // 왼쪽: 앨범 아트(재생 중) 또는 보관함 아이콘, 오른쪽: 보관 개수 배지 또는 파형.
-            // 왼쪽: 앨범 아트(재생 중) · 종(안 읽은 알림) · 보관함, 오른쪽: 안 읽은 개수 · 보관 개수 · 파형 순으로 하나.
+            // 노치 모양: 가운데는 비워 두고(실제 노치 자리), 재생 중·보관 중·안 읽은 알림이 있을 때만 왼쪽 날개에
+            // 앨범 아트(재생 중) · 종(안 읽은 알림) · 보관함 하나와, 그 오른쪽에 안 읽은 개수 · 보관 개수 · 파형 중 하나.
+            // 오른쪽은 노치 폭을 넘지 않는다 (노치 바로 오른쪽 메뉴바 아이콘을 가리지 않게, 노치 안쪽은 카메라 자리라 비워 둠).
             if case .collapsed(true) = model.mode {
                 let playing = model.music?.isPlaying == true
+                let icon = model.geometry.activityIconSize
                 HStack(spacing: 0) {
-                    if playing {
-                        artwork(size: max(14, model.geometry.collapsedHeight - 12), radius: 4)
-                    } else if model.unreadCount > 0 {
-                        Image(systemName: "bell.fill").font(.system(size: 12, weight: .semibold)).opacity(0.9)
-                    } else {
-                        Image(systemName: "tray.full.fill").font(.system(size: 12, weight: .semibold)).opacity(0.85)
+                    HStack(spacing: IslandGeometry.activitySpacing) {
+                        Group {
+                            if playing {
+                                artwork(size: icon, radius: 4)
+                            } else if model.unreadCount > 0 {
+                                Image(systemName: "bell.fill").font(.system(size: 12, weight: .semibold)).opacity(0.9)
+                            } else {
+                                Image(systemName: "tray.full.fill").font(.system(size: 12, weight: .semibold)).opacity(0.85)
+                            }
+                        }
+                        .frame(width: icon)
+                        if model.unreadCount > 0 {
+                            UnreadBadge(count: model.unreadCount)
+                        } else if model.shelfCount > 0 {
+                            ShelfCountBadge(count: model.shelfCount)
+                        } else if let music = model.music {
+                            EqualizerBars(isPlaying: music.isPlaying).frame(width: 14, height: 10)
+                        }
                     }
-                    Spacer(minLength: 0)
-                    if model.unreadCount > 0 {
-                        UnreadBadge(count: model.unreadCount)
-                    } else if model.shelfCount > 0 {
-                        ShelfCountBadge(count: model.shelfCount)
-                    } else if let music = model.music {
-                        EqualizerBars(isPlaying: music.isPlaying).frame(width: 14, height: 10)
-                    }
+                    .padding(.leading, IslandGeometry.activityOuterPadding)
+                    .padding(.trailing, IslandGeometry.activityInnerPadding)
+                    .frame(width: model.geometry.activityWing, alignment: .leading)
+                    Spacer(minLength: 0)   // 실제(또는 가상) 노치 자리
                 }
-                .padding(.horizontal, IslandGeometry.topFlare + 6)
                 .frame(maxHeight: .infinity)
             }
         } else {
@@ -554,7 +562,7 @@ struct IslandView: View {
     }
 }
 
-/// 접힌 노치 오른쪽 날개의 보관 개수.
+/// 접힌 아일랜드의 보관 개수.
 struct ShelfCountBadge: View {
     let count: Int
 
@@ -569,7 +577,7 @@ struct ShelfCountBadge: View {
     }
 }
 
-/// 접힌 노치 오른쪽 날개의 안 읽은 알림 개수 (빨간 배지).
+/// 접힌 노치 왼쪽 날개의 안 읽은 알림 개수 (빨간 배지).
 struct UnreadBadge: View {
     let count: Int
 

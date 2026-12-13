@@ -78,10 +78,18 @@ public struct IslandGeometry: Equatable, Sendable {
 
     static func clamp(_ v: CGFloat, _ r: ClosedRange<CGFloat>) -> CGFloat { min(max(v, r.lowerBound), r.upperBound) }
 
-    /// 알림 모양이 노치(화면 가운데) 기준으로 가로로 치우친 정도 (오른쪽 +).
+    /// 모양이 노치(화면 가운데) 기준으로 가로로 치우친 정도 (오른쪽 +).
+    /// 알림 날개는 좌우 내용 폭대로, 상시 표시(접힌 채 활동 있음)는 왼쪽 날개만 있어 왼쪽으로 치우친다.
     public func horizontalOffset(for mode: Mode) -> CGFloat {
-        guard attachedToTop, case .notification(let l, let r) = mode else { return 0 }
-        return (Self.clamp(r, Self.rightWingRange) - Self.clamp(l, Self.leftWingRange)) / 2
+        guard attachedToTop else { return 0 }
+        switch mode {
+        case .notification(let l, let r):
+            return (Self.clamp(r, Self.rightWingRange) - Self.clamp(l, Self.leftWingRange)) / 2
+        case .collapsed(true):
+            return -activityWing / 2
+        default:
+            return 0
+        }
     }
     /// 펼친 패널 둘레의 동그란 화면 버튼: 지름, 패널과의 간격, 버튼 사이 간격.
     public static let ringButtonSize: CGFloat = 28
@@ -120,8 +128,22 @@ public struct IslandGeometry: Equatable, Sendable {
     /// 노치 아래 모서리 바깥으로 살짝 퍼지는 곡선(진짜 노치의 위쪽 모서리 모양) 폭.
     public static let topFlare: CGFloat = 6
 
-    /// 재생 중일 때 노치 양옆으로 넓어지는 폭 (앨범 아트·파형 하나씩 들어갈 정도).
-    public var activityWing: CGFloat { collapsedHeight + 4 }
+    /// 상시 표시(재생 중·보관 중·안 읽은 알림)의 왼쪽 날개 안쪽 여백: 바깥(곡선 포함)과 노치 쪽.
+    public static let activityOuterPadding: CGFloat = topFlare + 6
+    public static let activityInnerPadding: CGFloat = 4
+    /// 왼쪽 날개에서 앨범 아트(또는 종·보관함)와 파형·개수 배지 사이 간격, 배지 자리 폭 (두 자리 수까지).
+    public static let activitySpacing: CGFloat = 5
+    public static let activityBadgeSlot: CGFloat = 22
+
+    /// 상시 표시 왼쪽 날개의 앨범 아트 크기.
+    public var activityIconSize: CGFloat { max(14, collapsedHeight - 12) }
+
+    /// 상시 표시(재생 중·보관 중·안 읽은 알림)일 때 노치 **왼쪽으로만** 넓어지는 폭.
+    /// 오른쪽은 노치(또는 가상 노치) 폭을 넘지 않아 노치 바로 오른쪽 메뉴바 아이콘을 가리지 않는다.
+    /// 앨범 아트(또는 종·보관함) 하나와 파형·개수 배지 하나가 나란히 들어간다.
+    public var activityWing: CGFloat {
+        (Self.activityOuterPadding + activityIconSize + Self.activitySpacing + Self.activityBadgeSlot + Self.activityInnerPadding).rounded(.up)
+    }
 
     /// 접힌 상태의 높이: 노치 화면은 노치 높이, 메뉴바 겹침은 메뉴바 높이.
     public var collapsedHeight: CGFloat {
@@ -134,9 +156,9 @@ public struct IslandGeometry: Equatable, Sendable {
         switch mode {
         case .collapsed(let hasActivity):
             if attachedToTop {
-                // 노치(또는 가상 노치)에 딱 맞추고, 재생 중일 때만 양옆으로 조금 넓힌다.
+                // 노치(또는 가상 노치)에 딱 맞추고, 활동이 있을 때만 왼쪽으로 넓힌다 (오른쪽은 노치 폭 그대로).
                 let base = notch?.width ?? Self.virtualNotchWidth
-                return CGSize(width: base + (hasActivity ? activityWing * 2 : 0), height: collapsedHeight)
+                return CGSize(width: base + (hasActivity ? activityWing : 0), height: collapsedHeight)
             }
             return CGSize(width: hasActivity ? 150 : 110, height: collapsedHeight)
         case .notification(let l, let r):

@@ -29,4 +29,11 @@ final class MenuBarOrganizerTests: XCTestCase {
         XCTAssertEqual(MenuBarOrganizerRules.overflow(iconWidths: [30, 30, 30], spacing: 5, available: 80), 20)
         XCTAssertEqual(MenuBarOrganizerRules.overflow(iconWidths: [], available: 10), 0)
     }
+
+    func testSeparatorItselfIsNotCountedAsIcon() {
+        // 숨기는 동안 구분선은 노치 오른쪽까지 길게 늘어나 있다 (1000 보다 짧을 수 있음).
+        let separator = CGRect(x: 830, y: 0, width: 300, height: 24)
+        XCTAssertTrue(MenuBarOrganizerRules.isSeparator(CGRect(x: 830.5, y: 0, width: 300, height: 24), separator: separator))
+        XCTAssertFalse(MenuBarOrganizerRules.isSeparator(CGRect(x: 1134, y: 0, width: 24, height: 24), separator: separator))
+    }
 }

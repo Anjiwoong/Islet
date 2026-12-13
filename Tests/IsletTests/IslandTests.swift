@@ -71,11 +71,48 @@ final class IslandGeometryTests: XCTestCase {
         XCTAssertEqual(idle.maxY, 982)
         XCTAssertEqual(idle.midX, 756, accuracy: 0.5)
         let active = notched.frame(for: .collapsed(hasActivity: true))
-        XCTAssertEqual(active.width, 185 + 2 * (32 + 4)) // 재생 중: 양옆 날개
-        XCTAssertEqual(active.midX, idle.midX, accuracy: 0.5)
+        // 재생 중: 왼쪽 날개만 (바깥 여백 12 + 앨범 아트 20 + 간격 5 + 배지 자리 22 + 안쪽 여백 4)
+        XCTAssertEqual(notched.activityWing, 63)
+        XCTAssertEqual(active.width, 185 + 63)
+        XCTAssertEqual(active.maxX, idle.maxX)          // 오른쪽은 노치 그대로
+        XCTAssertEqual(active.minX, idle.minX - 63)
         let expanded = notched.frame(for: .expanded)
         XCTAssertEqual(expanded.maxY, 982)
         XCTAssertEqual(expanded.height, 118 + 32) // 노치 높이 윗줄 + 얕은 본문
+    }
+
+    /// 오래 떠 있는 접힌 모양(재생 중·보관 중·안 읽은 알림)은 노치(가상 노치) 오른쪽 끝을 넘지 않는다.
+    /// 노치 바로 오른쪽 메뉴바 아이콘을 가리지 않기 위해서다. 잠깐 뜨는 알림 날개는 그대로 양옆으로 넓어진다.
+    func testCollapsedActivityNeverExtendsRightOfNotch() {
+        let screens: [(CGRect, CGSize?, CGFloat)] = [
+            (CGRect(x: 0, y: 0, width: 1512, height: 982), CGSize(width: 185, height: 32), 37),   // 14인치
+            (CGRect(x: 0, y: 0, width: 1470, height: 956), CGSize(width: 179, height: 32), 37),   // 15인치 Air (노치 645.5...824.5)
+            (CGRect(x: 0, y: 0, width: 1728, height: 1117), CGSize(width: 185, height: 32), 37),  // 16인치
+            (CGRect(x: 1512, y: 0, width: 2560, height: 1440), nil, 25),                          // 오른쪽 외장 모니터
+            (CGRect(x: -1920, y: 200, width: 1920, height: 1080), nil, 24),                       // 왼쪽 외장 모니터
+        ]
+        for (frame, notch, menuBar) in screens {
+            let g = IslandGeometry(screenFrame: frame, notch: notch, menuBarHeight: menuBar, placement: .overMenuBar)
+            let width = notch?.width ?? IslandGeometry.virtualNotchWidth
+            let notchMaxX = frame.midX + width / 2
+            let idle = g.frame(for: .collapsed(hasActivity: false))
+            let active = g.frame(for: .collapsed(hasActivity: true))
+            XCTAssertLessThanOrEqual(active.maxX, notchMaxX + 0.5, "\(frame)")   // 반올림 0.5 까지
+            XCTAssertEqual(active.maxX, idle.maxX, "\(frame)")
+            XCTAssertGreaterThan(idle.minX - active.minX, 40, "\(frame)")        // 왼쪽 날개에 아트 + 배지
+            XCTAssertEqual(g.horizontalOffset(for: .collapsed(hasActivity: true)), -g.activityWing / 2)
+            XCTAssertEqual(g.horizontalOffset(for: .collapsed(hasActivity: false)), 0)
+            // 잠깐 뜨는 알림 날개는 오른쪽으로도 넓어진다 (그대로)
+            XCTAssertGreaterThan(g.frame(for: .notification(left: 60, right: 200)).maxX, notchMaxX + 100)
+        }
+        // 15인치 Air 실제 값: 노치 646...825, 재생 중 583...825
+        let air = IslandGeometry(screenFrame: screens[1].0, notch: screens[1].1, menuBarHeight: 37, placement: .overMenuBar)
+        XCTAssertEqual(air.frame(for: .collapsed(hasActivity: true)).minX, 583)
+        XCTAssertEqual(air.frame(for: .collapsed(hasActivity: true)).maxX, 825)
+        // 메뉴바 아래 알약은 메뉴바를 가리지 않으므로 그대로 가운데 정렬
+        let pill = IslandGeometry(screenFrame: screens[3].0, notch: nil, menuBarHeight: 25, placement: .belowMenuBar)
+        XCTAssertEqual(pill.horizontalOffset(for: .collapsed(hasActivity: true)), 0)
+        XCTAssertEqual(pill.frame(for: .collapsed(hasActivity: true)).midX, screens[3].0.midX, accuracy: 0.5)
     }
 
     func testExternalScreenBelowMenuBar() {
@@ -100,7 +137,10 @@ final class IslandGeometryTests: XCTestCase {
         XCTAssertEqual(f.height, 30)                 // 메뉴바 높이와 같음
         XCTAssertEqual(f.width, IslandGeometry.virtualNotchWidth)
         XCTAssertEqual(f.midX, 960, accuracy: 0.5)
-        XCTAssertEqual(g.frame(for: .collapsed(hasActivity: true)).width, 190 + 2 * 34)
+        // 메뉴바 높이 30 → 앨범 아트 18: 12 + 18 + 5 + 22 + 4 = 61, 왼쪽으로만
+        let active = g.frame(for: .collapsed(hasActivity: true))
+        XCTAssertEqual(active.width, 190 + 61)
+        XCTAssertEqual(active.maxX, f.maxX)
         // 펼쳐도 위에 붙은 채 아래로 자란다
         let e = g.frame(for: .expanded)
         XCTAssertEqual(e.maxY, 2160)
