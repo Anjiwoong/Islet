@@ -428,20 +428,21 @@ final class IdlePollingTests: XCTestCase {
     typealias H = IslandHover.State
 
     func testHoverActions() {
-        XCTAssertEqual(IslandHover.action(for: H(inside: true, isExpanded: false, isPinned: false)), .expand)
-        XCTAssertEqual(IslandHover.action(for: H(inside: false, isExpanded: true, isPinned: false)), .collapse)
-        XCTAssertEqual(IslandHover.action(for: H(inside: false, isExpanded: true, isPinned: true)), .none)
-        XCTAssertEqual(IslandHover.action(for: H(inside: false, isExpanded: false, isPinned: false)), .none)
+        XCTAssertEqual(IslandHover.action(for: H(inside: true, isExpanded: false)), .expand)
+        XCTAssertEqual(IslandHover.action(for: H(inside: true, isExpanded: false), expandOnHover: false), .none)
+        XCTAssertEqual(IslandHover.action(for: H(inside: false, isExpanded: true)), .collapse)
+        XCTAssertEqual(IslandHover.action(for: H(inside: false, isExpanded: false)), .none)
     }
 
     func testHoverTrackingStopsWhenNothingIsHappening() {
-        let idle = H(inside: false, isExpanded: false, isPinned: false)
+        let idle = H(inside: false, isExpanded: false)
         XCTAssertFalse(IslandHover.needsTracking([idle, idle], pendingWork: false))
         XCTAssertTrue(IslandHover.needsTracking([idle], pendingWork: true))
-        XCTAssertTrue(IslandHover.needsTracking([idle, H(inside: true, isExpanded: false, isPinned: false)], pendingWork: false))
-        XCTAssertTrue(IslandHover.needsTracking([H(inside: false, isExpanded: true, isPinned: false)], pendingWork: false))
-        // 눌러서 고정한 펼침은 마우스를 따라가지 않는다.
-        XCTAssertFalse(IslandHover.needsTracking([H(inside: false, isExpanded: true, isPinned: true)], pendingWork: false))
+        XCTAssertTrue(IslandHover.needsTracking([idle, H(inside: true, isExpanded: false)], pendingWork: false))
+        // 올림 펼치기를 끄면 접힌 노치에 올려 둔 것만으로는 위치를 따라가지 않는다.
+        XCTAssertFalse(IslandHover.needsTracking([H(inside: true, isExpanded: false)], pendingWork: false, expandOnHover: false))
+        // 펼쳐 둔 동안은 (클릭으로 펼쳤어도) 커서가 나가는지 본다.
+        XCTAssertTrue(IslandHover.needsTracking([H(inside: false, isExpanded: true)], pendingWork: false, expandOnHover: false))
     }
 
     func testBrightnessKeyDetection() {

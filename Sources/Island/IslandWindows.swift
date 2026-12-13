@@ -127,6 +127,8 @@ final class IslandWindowController {
     private let hostingView: IslandDropView
     /// 파일을 끌어 와 펼친 경우 (끌기를 거두면 다시 접는다).
     private var expandedForDrag = false
+    /// 펼친 뒤 커서가 한 번이라도 안에 들어왔는지 (`IslandHover.wasInside`). 들어왔다 나가야 저절로 접힌다.
+    var cursorWasInside = false
 
     init(screen: IslandScreen, placement: IslandPlacement, nowPlaying: NowPlayingCenter, inbox: NotificationInbox, shelf: ShelfStore,
          screenshots: ScreenshotStore, downloads: DownloadsStore) {
@@ -338,25 +340,20 @@ final class IslandWindowController {
         model.mode = .collapsed(hasActivity: model.hasCollapsedActivity)
     }
 
+    /// 아일랜드를 눌렀을 때. 펼친 아일랜드 안쪽(버튼 사이 빈 곳·여백 포함)을 눌러서는 닫지 않는다 — 닫힘은 커서가 나가거나 바깥을 눌렀을 때만.
     private func tapped() {
-        // 다른 앱 알림을 누르면 그 앱을 연다.
-        if model.mode.isNotification, let bid = model.event?.appBundleIdentifier {
+        switch IslandTap.action(mode: model.mode, event: model.event) {
+        case .openApp(let bid):
             onOpenApp?(bid)
-            return
-        }
-        // 스크린샷·받은 파일 날개를 누르면 그 화면을 펼친다.
-        if model.mode.isNotification, let kind = model.event?.kind, let tab = IslandTab.forEvent(kind) {
+        case .openTab(let tab):
             isPinned = true
             model.tab = tab
             model.mode = .expanded
-            return
-        }
-        if isExpanded {
-            isPinned = false
-            restoreMode()
-        } else {
+        case .expand:
             isPinned = true
             expand()
+        case .none:
+            break
         }
     }
 
@@ -384,6 +381,8 @@ final class IslandManager {
     private var activityObserver: NSObjectProtocol?
     static let fullscreenCheckInterval: TimeInterval = 10
     private var notificationWork: DispatchWorkItem?
+    /// 화면별 예약된 펼침·접힘과 그 시각에 다시 판단할 작업.
+    private var hoverPending: [String: IslandHover.Pending] = [:]
     private var hoverWork: [String: DispatchWorkItem] = [:]
     private var currentEvent: IsletEvent?
     /// 지금 떠 있는 이벤트가 접힐 시각 (알림 카드에 마우스를 올리면 멈췄다가 이어 간다).
@@ -454,7 +453,7 @@ final class IslandManager {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
-    /// 알림 카드에 마우스를 올리면 사라지는 타이머를 멈추고, 내리면 남은 시간(최소 2초) 뒤에 접는다.
+    /// 날개·알림 카드에 마우스를 올리면 사라지는 타이머를 멈추고, 내리면 남은 시간(최소 2초) 뒤에 접는다.
     private func setNoticeHovered(_ hovered: Bool) {
         if hovered {
             guard pausedRemaining == nil, let deadline = notificationDeadline else { return }
@@ -490,7 +489,7 @@ final class IslandManager {
         attachSpaceTap()
         activityObserver = SystemActivity.shared.observe { [weak self] active in self?.activityChanged(active) }
         activityChanged(SystemActivity.shared.isActive)
-        // 클릭만 전역으로 본다 (바깥을 누르면 고정 펼침 닫기). 마우스 움직임은 창의 추적 영역으로.
+        // 클릭만 전역으로 본다 (펼친 아일랜드 바깥을 누르면 바로 닫기). 마우스 움직임은 창의 추적 영역으로.
         let handler: (NSEvent) -> Void = { [weak self] event in
             MainActor.assumeIsolated { self?.mouseDown() }
         }
@@ -506,6 +505,9 @@ final class IslandManager {
         activityObserver = nil
         fullscreenTimer?.invalidate(); fullscreenTimer = nil
         stopHoverTimer()
+        hoverWork.values.forEach { $0.cancel() }
+        hoverWork.removeAll()
+        hoverPending.removeAll()
         spaceTap.stop()
         spaceTap.onSignal = nil
         spaceSwitchWork?.cancel(); spaceSwitchWork = nil
@@ -592,6 +594,8 @@ final class IslandManager {
             controller.close()
             controllers[id] = nil
             modeObservers[id] = nil
+            hoverPending[id] = nil
+            hoverWork.removeValue(forKey: id)?.cancel()
         }
         for screen in screens {
             let geometry = screen.geometry(placement: settings.values.placement)
@@ -606,9 +610,13 @@ final class IslandManager {
                 controller.onMouseActivity = { [weak self] in self?.updateHover() }
                 controllers[screen.id] = controller
                 // @Published 는 바뀌기 전에 알리므로 다음 차례에 판단한다.
+                // 펼치거나 접힌 뒤 커서 위치를 다시 본다 (클릭으로 펼친 경우에도 나가면 닫히게).
                 modeObservers[screen.id] = controller.model.$mode.map { $0 == .expanded }.removeDuplicates()
                     .receive(on: DispatchQueue.main)
-                    .sink { [weak self] _ in self?.onShowabilityChange?() }
+                    .sink { [weak self] _ in
+                        self?.onShowabilityChange?()
+                        self?.updateHover()
+                    }
             }
             controllers[screen.id]?.model.showMusic = settings.values.showMusic
             controllers[screen.id]?.model.screenshotsEnabled = settings.values.screenshotsEnabled
@@ -706,48 +714,76 @@ final class IslandManager {
         onShowabilityChange?()
     }
 
-    /// 바깥을 클릭하면 고정 펼침을 닫는다.
+    /// 펼친 아일랜드 바깥(가장자리 여유 밖)을 클릭하면 바로 닫는다. 안쪽 클릭은 닫지 않는다.
+    /// 커서가 나가면 어차피 유예 뒤 닫히지만, 메뉴바 패널에서 열어 커서가 한 번도 들어오지 않은 경우와 바로 닫고 싶을 때를 위해 둔다.
     private func mouseDown() {
         let point = NSEvent.mouseLocation
         for controller in controllers.values where !controller.eventsOnly {
-            let inside = controller.shapeFrame.insetBy(dx: -4, dy: -4).contains(point)
-            if !inside && controller.isExpanded { controller.setExpanded(false) }
+            if IslandHitRegion.closesOnClick(at: point, frame: controller.shapeFrame, isExpanded: controller.isExpanded) {
+                controller.setExpanded(false)
+            }
         }
         updateHover()
     }
 
-    /// 마우스 위치로 올림 펼치기·접기를 정한다. 아일랜드에 올려 두었거나 올림으로 펼친 동안만 0.1초마다 다시 본다.
+    /// 마우스 위치로 펼치기·접기를 정한다 (`IslandHover`). 펼쳐 두었거나 올려 둔 동안만 0.1초마다 다시 본다.
     private func updateHover() {
         let point = NSEvent.mouseLocation
+        let now = ProcessInfo.processInfo.systemUptime
+        let mouseDown = NSEvent.pressedMouseButtons != 0
+        let expandOnHover = settings.values.expandOnHover
         var states: [IslandHover.State] = []
         var noticeHovered = false
         for controller in controllers.values {
-            let inside = controller.shapeFrame.insetBy(dx: -4, dy: -4).contains(point)
-            let isCard = controller.model.mode.isCard
-            // 알림 카드는 올림 펼치기 설정과 상관없이 올려 둔 동안 멈춘다 (이벤트 전용 화면 포함).
-            controller.setNoticeHovered(inside && isCard)
-            if inside && isCard { noticeHovered = true }
-            guard !controller.eventsOnly else {
-                if isCard { states.append(IslandHover.State(inside: inside, isExpanded: false, isPinned: false, isCard: true)) }
-                continue
-            }
-            let state = IslandHover.State(inside: inside, isExpanded: controller.isExpanded, isPinned: controller.isPinned, isCard: isCard)
-            states.append(state)
-            guard settings.values.expandOnHover else { continue }
+            let mode = controller.model.mode
+            let inside = IslandHitRegion.contains(point, frame: controller.shapeFrame, isExpanded: controller.isExpanded)
+            // 알림 카드는 올려 둔 동안 닫기 버튼을 보인다.
+            controller.setNoticeHovered(inside && mode.isCard)
+            controller.cursorWasInside = IslandHover.wasInside(previous: controller.cursorWasInside, inside: inside, isExpanded: controller.isExpanded)
+            let state = IslandHover.State(inside: inside, isExpanded: controller.isExpanded && !controller.eventsOnly,
+                                          wasInside: controller.cursorWasInside, isMouseDown: mouseDown,
+                                          isNotification: mode.isNotification, isCard: mode.isCard)
+            // 날개·카드는 올려 둔 동안 사라지지 않는다 (올림 펼치기 설정·이벤트 전용 화면과 상관없이).
+            if IslandHover.pausesNotice(state) { noticeHovered = true }
+            // 이벤트 전용 화면은 평소 숨겨 두므로 날개·카드가 떠 있을 때만 본다.
+            if !controller.eventsOnly || mode.isNotification { states.append(state) }
             let id = controller.screenID
-            switch IslandHover.action(for: state) {
-            case .expand: scheduleHover(id) { controller.setExpanded(true) }
-            case .collapse: scheduleHover(id) { controller.setExpanded(false) }
-            case .none: hoverWork.removeValue(forKey: id)?.cancel()
+            let action = controller.eventsOnly ? .none : IslandHover.action(for: state, expandOnHover: expandOnHover)
+            schedule(id, IslandHover.Pending.next(hoverPending[id], action: action, now: now), now: now) { action in
+                controller.setExpanded(action == .expand)
             }
         }
         setNoticeHovered(noticeHovered)
-        let cardTracking = states.contains { $0.isCard && $0.inside }
-        if (settings.values.expandOnHover || cardTracking) && IslandHover.needsTracking(states, pendingWork: !hoverWork.isEmpty) {
+        if IslandHover.needsTracking(states, pendingWork: !hoverPending.isEmpty, expandOnHover: expandOnHover) {
             startHoverTimer()
         } else {
             stopHoverTimer()
         }
+    }
+
+    /// 예약이 바뀌면 그 시각에 다시 판단하도록 건다. 시각이 지났으면 바로 한다 (그 사이 상태가 바뀌었으면 예약이 지워져 있다).
+    private func schedule(_ id: String, _ pending: IslandHover.Pending?, now: TimeInterval, perform: (IslandHover.Action) -> Void) {
+        let previous = hoverPending[id]
+        guard let pending else {
+            hoverPending[id] = nil
+            hoverWork.removeValue(forKey: id)?.cancel()
+            return
+        }
+        if pending.isDue(now: now) {
+            hoverPending[id] = nil
+            hoverWork.removeValue(forKey: id)?.cancel()
+            perform(pending.action)
+            return
+        }
+        hoverPending[id] = pending
+        guard pending != previous || hoverWork[id] == nil else { return }
+        hoverWork[id]?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.hoverWork[id] = nil
+            self?.updateHover()
+        }
+        hoverWork[id] = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, pending.deadline - now), execute: work)
     }
 
     private func startHoverTimer() {
@@ -760,17 +796,6 @@ final class IslandManager {
     private func stopHoverTimer() {
         hoverTimer?.invalidate()
         hoverTimer = nil
-    }
-
-    private func scheduleHover(_ id: String, _ action: @escaping () -> Void) {
-        guard hoverWork[id] == nil else { return }
-        let work = DispatchWorkItem { [weak self] in
-            self?.hoverWork[id] = nil
-            action()
-            self?.updateHover()
-        }
-        hoverWork[id] = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: work)
     }
 }
 
@@ -853,31 +878,5 @@ enum SystemBannerPolicy {
 
     static func shouldHide(showAppNotifications: Bool, hideSystemBanners: Bool, shownByIsland: Bool) -> Bool {
         showAppNotifications && hideSystemBanners && shownByIsland
-    }
-}
-
-/// 마우스 올림 판단 (순수 로직 — 테스트 대상).
-enum IslandHover {
-    struct State: Equatable {
-        var inside: Bool
-        var isExpanded: Bool
-        var isPinned: Bool
-        /// 다른 앱 알림 카드가 떠 있다 (올려도 펼치지 않고 사라지는 타이머만 멈춘다).
-        var isCard = false
-    }
-
-    enum Action: Equatable { case expand, collapse, none }
-
-    static func action(for state: State) -> Action {
-        if state.isCard { return .none }
-        if state.inside && !state.isExpanded { return .expand }
-        if !state.inside && state.isExpanded && !state.isPinned { return .collapse }
-        return .none
-    }
-
-    /// 위치를 계속 봐야 하는지: 올려 둔 채 아직 안 펼쳤거나, 올림으로 펼친 상태이거나, 예약된 펼침·접힘이 있을 때.
-    /// 아무 일도 없으면 타이머를 끄고 창의 추적 영역 이벤트만 기다린다.
-    static func needsTracking(_ states: [State], pendingWork: Bool) -> Bool {
-        pendingWork || states.contains { ($0.inside && !$0.isExpanded) || ($0.isExpanded && !$0.isPinned) }
     }
 }

@@ -96,7 +96,9 @@ public struct IslandGeometry: Equatable, Sendable {
         guard mode == .expanded else { return frame }
         switch placement {
         case .bottom: return CGRect(x: frame.minX, y: frame.minY - Self.ringBand, width: frame.width, height: frame.height + Self.ringBand)
-        case .sides: return frame.insetBy(dx: -Self.ringBand, dy: 0)
+        // 양옆 버튼 줄은 윗줄 높이의 절반만큼 아래로 내려 놓여, 버튼이 많으면 맨 아래 버튼이 패널 아래로 조금 나온다.
+        case .sides: return CGRect(x: frame.minX - Self.ringBand, y: frame.minY - Self.ringBand / 2,
+                                   width: frame.width + Self.ringBand * 2, height: frame.height + Self.ringBand / 2)
         }
     }
 

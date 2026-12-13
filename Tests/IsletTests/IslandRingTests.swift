@@ -49,7 +49,12 @@ final class IslandRingTests: XCTestCase {
         XCTAssertEqual(bottom.width, panel.width)
         let sides = g.interactiveFrame(for: .expanded, placement: .sides)
         XCTAssertEqual(sides.width, panel.width + 2 * IslandGeometry.ringBand)
-        XCTAssertEqual(sides.minY, panel.minY)
+        XCTAssertEqual(sides.maxY, panel.maxY)
+        // 양옆 배치에서 버튼이 가장 많을 때(7개 → 왼쪽 4개) 맨 아래 버튼도 영역 안이다 (누르면 바깥 클릭으로 닫히지 않게).
+        let column = 4 * IslandGeometry.ringButtonSize + 3 * IslandGeometry.ringSpacing
+        let columnBottom = panel.maxY - (panel.height / 2 + g.collapsedHeight / 2 + column / 2)
+        XCTAssertLessThan(columnBottom, panel.minY, "버튼이 패널 아래로 나오는 경우를 확인하는 시험")
+        XCTAssertLessThanOrEqual(sides.minY, columnBottom)
         XCTAssertEqual(g.interactiveFrame(for: .collapsed(hasActivity: false), placement: .bottom), g.frame(for: .collapsed(hasActivity: false)))
     }
 
