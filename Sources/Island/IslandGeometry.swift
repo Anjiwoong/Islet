@@ -152,6 +152,14 @@ public struct IslandGeometry: Equatable, Sendable {
         }
     }
 
+    /// 메뉴바 띠에서 차지하는 가로 범위 (접힌 모양과 상시 날개를 편 모양). 메뉴바에 겹치지 않는 알약이면 nil.
+    /// 날개 바깥 위쪽 곡선(`topFlare`)도 메뉴바 높이에서는 아이콘을 덮으므로 모양 전체 폭을 쓴다.
+    public func menuBarFootprint(wingsShown: Bool) -> IslandMenuBarFootprint? {
+        guard attachedToTop else { return nil }
+        let resting = frame(for: .collapsed(hasActivity: false)), wings = frame(for: .collapsed(hasActivity: true))
+        return IslandMenuBarFootprint(resting: resting.minX...resting.maxX, withWings: wings.minX...wings.maxX, wingsShown: wingsShown)
+    }
+
     /// 아일랜드 위쪽 가장자리의 y.
     public var topY: CGFloat {
         if attachedToTop { return screenFrame.maxY }

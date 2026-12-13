@@ -78,6 +78,28 @@ final class IslandGeometryTests: XCTestCase {
         XCTAssertEqual(expanded.height, 118 + 32) // 노치 높이 윗줄 + 얕은 본문
     }
 
+    func testMenuBarFootprintOfNotchIsland() {
+        // 15인치 MacBook Air: 1470pt, 노치 179x32 (645.5...824.5)
+        let air = IslandGeometry(screenFrame: CGRect(x: 0, y: 0, width: 1470, height: 956),
+                                 notch: CGSize(width: 179, height: 32), menuBarHeight: 32, placement: .belowMenuBar)
+        let fp = try! XCTUnwrap(air.menuBarFootprint(wingsShown: true))
+        XCTAssertEqual(fp.resting, 646...825)
+        XCTAssertEqual(fp.withWings, 610...861)   // 재생 중: 노치 양옆으로 36pt (노치 높이 32 + 4)
+        XCTAssertEqual(fp.rightWing, 36)
+        XCTAssertEqual(fp.leftWing, 36)
+        let area = MenuBarIconArea(screenMinX: 0, screenMaxX: 1470, notchMaxX: 824.5, island: fp)
+        XCTAssertEqual(area.rightGroupMinX(wings: true) - 824.5, 36.5)
+        // 메뉴바 아래 알약은 메뉴바를 가리지 않는다
+        let pill = IslandGeometry(screenFrame: CGRect(x: 1470, y: 0, width: 2560, height: 1440), notch: nil, menuBarHeight: 25, placement: .belowMenuBar)
+        XCTAssertNil(pill.menuBarFootprint(wingsShown: true))
+        // 메뉴바에 겹친 가상 노치: 190 + 날개 (25 + 4) 씩
+        let over = IslandGeometry(screenFrame: CGRect(x: 1470, y: 0, width: 2560, height: 1440), notch: nil, menuBarHeight: 25, placement: .overMenuBar)
+        let o = try! XCTUnwrap(over.menuBarFootprint(wingsShown: false))
+        XCTAssertEqual(o.resting, 2655...2845)
+        XCTAssertEqual(o.withWings, 2626...2874)
+        XCTAssertEqual(o.current, o.resting)
+    }
+
     func testExternalScreenBelowMenuBar() {
         // 오른쪽에 놓인 노치 없는 2560x1440 외장 모니터
         let g = IslandGeometry(screenFrame: CGRect(x: 1512, y: 0, width: 2560, height: 1440),
