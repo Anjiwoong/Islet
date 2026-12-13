@@ -84,10 +84,10 @@ final class IslandNoticeCardTests: XCTestCase {
 
     func testHoverPausesWithoutExpandingAndResumesWithMinimum() {
         // 카드 위에 올려도 펼치지 않는다 (사라지는 타이머만 멈춤).
-        XCTAssertEqual(IslandHover.action(for: .init(inside: true, isExpanded: false, isPinned: false, isCard: true)), .none)
-        XCTAssertEqual(IslandHover.action(for: .init(inside: true, isExpanded: false, isPinned: false)), .expand)
+        XCTAssertEqual(IslandHover.action(for: .init(inside: true, isExpanded: false, isNotification: true, isCard: true)), .none)
+        XCTAssertEqual(IslandHover.action(for: .init(inside: true, isExpanded: false)), .expand)
         // 올려 둔 동안은 위치를 계속 본다 (내리는 순간 다시 타이머를 건다).
-        XCTAssertTrue(IslandHover.needsTracking([.init(inside: true, isExpanded: false, isPinned: false, isCard: true)], pendingWork: false))
+        XCTAssertTrue(IslandHover.needsTracking([.init(inside: true, isExpanded: false, isNotification: true, isCard: true)], pendingWork: false))
         XCTAssertEqual(IslandNoticeTimer.resumeDelay(remaining: 0.2), IslandNoticeTimer.minimumAfterHover)
         XCTAssertEqual(IslandNoticeTimer.resumeDelay(remaining: 4), 4)
     }

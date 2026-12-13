@@ -467,8 +467,9 @@ struct IslandView: View {
                 Button { model.showAppVolume = false } label: {
                     Image(systemName: "music.note").font(.system(size: 11, weight: .semibold))
                         .frame(width: 26, height: 26).background(Color.white.opacity(0.14), in: Circle())
+                        .islandHitArea(visible: 26)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(IslandPressButtonStyle(highlight: false))
                 .help("재생 중인 곡으로")
             }
         } else {
@@ -478,8 +479,9 @@ struct IslandView: View {
                         Button { model.showAppVolume = true } label: {
                             Image(systemName: "slider.horizontal.3").font(.system(size: 10.5, weight: .semibold))
                                 .frame(width: 22, height: 22).background(Color.white.opacity(0.12), in: Circle())
+                                .islandHitArea(visible: 22)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(IslandPressButtonStyle(highlight: false))
                         .help("앱별 볼륨")
                         .offset(x: 6, y: 6)
                     }
@@ -505,11 +507,14 @@ struct IslandView: View {
                     ProgressRow(info: music) { nowPlaying.seek(to: $0) }
                         .padding(.top, 2)
                 }
-                HStack(spacing: 18) {
-                    controlButton("backward.fill") { nowPlaying.send(.previousTrack) }
-                    controlButton(music.isPlaying ? "pause.fill" : "play.fill", size: 24) { nowPlaying.send(.togglePlayPause) }
-                    controlButton("forward.fill") { nowPlaying.send(.nextTrack) }
+                // 누르는 영역을 빈틈없이 붙여 놓고, 양끝은 바깥 여백으로 조금 넘친다 (아이콘 자리·크기는 예전과 같다).
+                HStack(spacing: 0) {
+                    controlButton("backward.fill", help: "이전 곡") { nowPlaying.send(.previousTrack) }
+                    controlButton(music.isPlaying ? "pause.fill" : "play.fill", size: 24, hitWidth: IslandMediaControls.playHitWidth,
+                                  help: music.isPlaying ? "일시정지" : "재생") { nowPlaying.send(.togglePlayPause) }
+                    controlButton("forward.fill", help: "다음 곡") { nowPlaying.send(.nextTrack) }
                 }
+                .padding(.horizontal, -IslandMediaControls.groupOverflow)
             }
             .frame(maxHeight: .infinity)
         } else {
@@ -543,12 +548,17 @@ struct IslandView: View {
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 
-    private func controlButton(_ symbol: String, size: CGFloat = 17, action: @escaping () -> Void) -> some View {
+    /// 재생 컨트롤 버튼: 아이콘 크기는 그대로, 누를 수 있는 영역은 아이콘 둘레의 정사각형 전체.
+    private func controlButton(_ symbol: String, size: CGFloat = 17, hitWidth: CGFloat = IslandMediaControls.buttonHitWidth,
+                               help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: size, weight: .semibold)).frame(width: 32, height: 28)
+            Image(systemName: symbol).font(.system(size: size, weight: .semibold))
+                .frame(width: hitWidth, height: IslandMediaControls.buttonHitHeight)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .contentShape(Rectangle())
+        .buttonStyle(IslandPressButtonStyle())
+        .help(help)
+        .accessibilityLabel(help)
     }
 }
 
@@ -587,22 +597,27 @@ private struct ProgressRow: View {
     let info: NowPlayingInfo
     let onSeek: (Double) -> Void
     @State private var dragValue: Double?
+    @State private var hovering = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { context in
             let duration = info.duration ?? 0
             let elapsed = dragValue ?? info.elapsed(at: context.date) ?? 0
+            let active = hovering || dragValue != nil
             HStack(spacing: 8) {
                 Text(NowPlayingInfo.formatTime(elapsed)).font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.6))
                 GeometryReader { geo in
                     let fraction = duration > 0 ? min(max(elapsed / duration, 0), 1) : 0
                     ZStack(alignment: .leading) {
-                        Capsule().fill(.white.opacity(0.2))
+                        Capsule().fill(.white.opacity(active ? 0.28 : 0.2))
                         Capsule().fill(.white).frame(width: geo.size.width * fraction)
                     }
-                    .frame(height: 4)
+                    // 올리거나 끄는 동안 살짝 두꺼워진다.
+                    .frame(height: active ? IslandMediaControls.seekBarActiveHeight : IslandMediaControls.seekBarHeight)
                     .frame(maxHeight: .infinity)
+                    .animation(.easeOut(duration: 0.12), value: active)
                     .contentShape(Rectangle())
+                    .onHover { hovering = $0 }
                     .gesture(DragGesture(minimumDistance: 0)
                         .onChanged { v in
                             guard duration > 0 else { return }
@@ -613,11 +628,74 @@ private struct ProgressRow: View {
                             dragValue = nil
                         })
                 }
-                .frame(height: 12)
+                // 막대는 가늘게 그리되 위아래로 넉넉하게 잡힌다 (자리는 예전 높이만큼만 차지).
+                .frame(height: IslandMediaControls.seekHitHeight)
+                .padding(.vertical, -(IslandMediaControls.seekHitHeight - IslandMediaControls.seekLayoutHeight) / 2)
                 Text(duration > 0 ? "-" + NowPlayingInfo.formatTime(max(0, duration - elapsed)) : "--:--")
                     .font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.6))
             }
         }
+    }
+}
+
+/// 펼친 음악 화면의 재생 컨트롤 크기 (테스트 대상).
+enum IslandMediaControls {
+    /// 이전·다음 버튼이 눌리는 영역 (아이콘 17pt).
+    static let buttonHitWidth: CGFloat = 44
+    /// 재생·일시정지 버튼이 눌리는 영역 폭 (아이콘 24pt). 이웃 버튼과 빈틈없이 붙는다.
+    static let playHitWidth: CGFloat = 56
+    static let buttonHitHeight: CGFloat = 44
+    /// 아이콘 가운데 사이 거리 (예전 배치: 32pt 버튼 + 18pt 간격 → 50).
+    static var iconSpacing: CGFloat { (buttonHitWidth + playHitWidth) / 2 }
+    /// 세 버튼이 자리로 차지하는 폭 (예전과 같은 132pt). 누르는 영역은 양끝에서 `groupOverflow` 만큼 넘친다.
+    static let groupLayoutWidth: CGFloat = 132
+    static var groupOverflow: CGFloat { (buttonHitWidth * 2 + playHitWidth - groupLayoutWidth) / 2 }
+    /// 진행 막대: 그리는 두께, 올렸을 때 두께, 잡히는 높이, 자리 차지 높이.
+    static let seekBarHeight: CGFloat = 4
+    static let seekBarActiveHeight: CGFloat = 6
+    static let seekHitHeight: CGFloat = 22
+    static let seekLayoutHeight: CGFloat = 12
+    /// 작은 원형 버튼(앱별 볼륨 등)이 눌리는 최소 크기.
+    static let minimumHitSize: CGFloat = 36
+}
+
+/// 눌림 피드백: 누르는 동안 살짝 작아지고 뒤에 둥근 하이라이트, 올려 두면 옅은 하이라이트.
+struct IslandPressButtonStyle: ButtonStyle {
+    /// 둥근 하이라이트를 그릴지 (이미 배경 원이 있는 버튼은 크기만 줄인다).
+    var highlight = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        PressBody(configuration: configuration, highlight: highlight)
+    }
+
+    private struct PressBody: View {
+        let configuration: ButtonStyleConfiguration
+        let highlight: Bool
+        @State private var hovering = false
+
+        var body: some View {
+            let pressed = configuration.isPressed
+            configuration.label
+                .background {
+                    if highlight {
+                        Circle().fill(Color.white.opacity(pressed ? 0.2 : (hovering ? 0.08 : 0))).padding(2)
+                    }
+                }
+                .scaleEffect(pressed ? 0.88 : 1)
+                .animation(.easeOut(duration: 0.12), value: pressed)
+                .animation(.easeOut(duration: 0.12), value: hovering)
+                .onHover { hovering = $0 }
+        }
+    }
+}
+
+extension View {
+    /// 겉모습(`visible` 크기)과 자리는 그대로 두고, 누를 수 있는 영역만 `IslandMediaControls.minimumHitSize` 정사각형으로 넓힌다.
+    func islandHitArea(visible: CGFloat) -> some View {
+        let hit = max(visible, IslandMediaControls.minimumHitSize)
+        return frame(width: hit, height: hit)
+            .contentShape(Rectangle())
+            .padding(-(hit - visible) / 2)
     }
 }
 
