@@ -21,7 +21,8 @@ struct IslandScreen {
 
     static func all() -> [IslandScreen] {
         NSScreen.screens.compactMap { screen in
-            guard let displayID = screen.displayID else { return nil }
+            guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
+            let displayID = CGDirectDisplayID(number.uint32Value)
             let uuid = CGDisplayCreateUUIDFromDisplayID(displayID).map { CFUUIDCreateString(nil, $0.takeRetainedValue()) as String }
             return IslandScreen(screen: screen, id: uuid ?? "display-\(displayID)", name: screen.localizedName)
         }
@@ -398,9 +399,6 @@ final class IslandManager {
     private let spaceTap = SpaceSwitchTap()
     private var spaceSwitch = SpaceSwitch.Tracker()
     private var spaceSwitchWork: DispatchWorkItem?
-    private var footprintWork: DispatchWorkItem?
-    /// 접힌 모양(상시 날개)이 바뀐 뒤 메뉴바 쪽에 알리기까지 기다리는 시간. 재생·일시정지를 잇달아 눌러도 한 번만 알린다.
-    static let footprintDelay: TimeInterval = 1.5
 
     let inbox: NotificationInbox
     let shelf: ShelfStore
@@ -514,7 +512,6 @@ final class IslandManager {
         spaceSwitch = SpaceSwitch.Tracker()
         controllers.values.forEach { $0.close() }
         controllers.removeAll()
-        publishFootprintsNow()
     }
 
     /// 잠자기·화면 잠금 동안에는 전체 화면 확인을 멈추고, 돌아오면 바로 한 번 확인한 뒤 다시 돈다.
@@ -622,32 +619,6 @@ final class IslandManager {
             controllers[screen.id]?.refreshCollapsed()
         }
         updateFullscreen()
-        publishFootprintsNow()
-    }
-
-    // MARK: 메뉴바에서 차지하는 범위
-
-    /// 접힌(오래 떠 있는) 모양이 바뀌었을 수 있을 때: 잠깐 기다렸다가 알린다.
-    private func scheduleFootprints() {
-        footprintWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.publishFootprintsNow() }
-        footprintWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.footprintDelay, execute: work)
-    }
-
-    /// 화면마다 아일랜드가 메뉴바에서 차지하는 범위를 알린다 (`IslandFootprints`, 메뉴바 정리가 읽음).
-    /// 상시 날개(재생 중·보관 중·안 읽은 알림)만 반영하고, 잠깐 뜨는 날개·알림 카드·펼침은 넣지 않는다.
-    /// 이벤트 전용 화면은 평소 숨어 있으므로 넣지 않는다.
-    private func publishFootprintsNow() {
-        footprintWork?.cancel(); footprintWork = nil
-        var result: [CGDirectDisplayID: IslandMenuBarFootprint] = [:]
-        for screen in IslandScreen.all() {
-            guard let controller = controllers[screen.id], !controller.eventsOnly, let displayID = screen.screen.displayID,
-                  let footprint = controller.model.geometry.menuBarFootprint(wingsShown: controller.model.hasCollapsedActivity)
-            else { continue }
-            result[displayID] = footprint
-        }
-        IslandFootprints.shared.replaceAll(result)
     }
 
     /// 보관함 탭을 펼친다 (노치 화면 우선). 띄운 아일랜드가 없으면 false.
@@ -677,7 +648,6 @@ final class IslandManager {
     /// 곡 정보·보관함 개수가 바뀌면 접힌 모양(활동 표시 유무)을 갱신.
     func nowPlayingChanged() {
         controllers.values.forEach { $0.refreshCollapsed() }
-        scheduleFootprints()
     }
 
     /// 이 종류의 이벤트를 지금 날개로 보여 줄 아일랜드가 하나라도 있는지.

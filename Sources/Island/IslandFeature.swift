@@ -433,9 +433,9 @@ public extension IslandFeature {
     /// 개발용 스냅샷: 노치 화면에서 펼친 아일랜드(지정한 탭)를 데스크톱 배경 위에 그린 뷰.
     func snapshotView(tab: IslandTab?, event: IsletEvent? = nil, shelf snapshotShelf: ShelfStore? = nil,
                       inbox snapshotInbox: NotificationInbox? = nil, layout: QuickLayoutStore? = nil,
-                      dropTargeted: Bool = false) -> AnyView {
+                      dropTargeted: Bool = false, notch: Bool = true, markNotch: Bool = false) -> AnyView {
         let geometry = IslandGeometry(screenFrame: CGRect(x: 0, y: 0, width: 1512, height: 982),
-                                      notch: CGSize(width: 185, height: 32), menuBarHeight: 32, placement: .overMenuBar)
+                                      notch: notch ? CGSize(width: 185, height: 32) : nil, menuBarHeight: 32, placement: .overMenuBar)
         let model = IslandViewModel(geometry: geometry, nowPlaying: nowPlaying, shelf: snapshotShelf ?? shelf, layout: layout)
         model.inbox = snapshotInbox ?? inbox
         model.isDropTargeted = dropTargeted
@@ -454,6 +454,11 @@ public extension IslandFeature {
             Rectangle().fill(.bar).frame(height: 32)
             IslandView(model: model).frame(height: geometry.size(for: .expanded).height + IslandGeometry.ringBand + 30)
                 .environment(\.colorScheme, .dark)
+            // 접힌 모양 확인용: (가상) 노치 자리를 점선으로.
+            if markNotch {
+                Rectangle().stroke(Color.red.opacity(0.8), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                    .frame(width: geometry.notch?.width ?? IslandGeometry.virtualNotchWidth, height: geometry.collapsedHeight)
+            }
         })
     }
 }

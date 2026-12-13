@@ -340,8 +340,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         size: CGSize(width: 700, height: 240), name: "island-shelf-drop", to: dir, titled: false)
         demoShelf.add(demoFiles.reversed(), mode: .reference)
         Snapshot.render(island.snapshotView(tab: .shelf, shelf: demoShelf), size: CGSize(width: 700, height: 240), name: "island-shelf", to: dir, titled: false)
-        try? FileManager.default.removeItem(at: shelfDir)
+        // 접힌 모양(상시 표시): 재생 중 · 재생 중 + 안 읽은 알림 · 노치 없는 화면 · 보관함만. 빨간 점선은 (가상) 노치 자리.
+        let emptyShelf = ShelfStore(directory: shelfDir.appendingPathComponent("empty-collapsed"))
+        let collapsedSize = CGSize(width: 700, height: 240)
+        Snapshot.render(island.snapshotView(tab: nil, shelf: emptyShelf, inbox: NotificationInbox(), markNotch: true),
+                        size: collapsedSize, name: "island-collapsed-playing", to: dir, titled: false)
+        Snapshot.render(island.snapshotView(tab: nil, shelf: emptyShelf, inbox: demoInbox, markNotch: true),
+                        size: collapsedSize, name: "island-collapsed-playing-unread", to: dir, titled: false)
+        Snapshot.render(island.snapshotView(tab: nil, shelf: emptyShelf, inbox: NotificationInbox(), notch: false, markNotch: true),
+                        size: collapsedSize, name: "island-collapsed-playing-nonotch", to: dir, titled: false)
         island.nowPlaying.setPreview(nil)
+        Snapshot.render(island.snapshotView(tab: nil, shelf: demoShelf, inbox: NotificationInbox(), markNotch: true),
+                        size: collapsedSize, name: "island-collapsed-shelf", to: dir, titled: false)
+        try? FileManager.default.removeItem(at: shelfDir)
         // 검색창: 초성 · 한영 오타 · 계산 · 단위 변환 · 웹 키워드 · 명령.
         for (name, query) in [("initials", "ㄱㅅㄱ"), ("typo", "rPtksrl"), ("calc", "1,200*(3+4)+10%"), ("convert", "30평"),
                               ("web", "g 날씨"), ("command", "창 정렬 왼"), ("empty", "")] {

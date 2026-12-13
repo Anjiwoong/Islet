@@ -126,12 +126,6 @@ final class MenuBarOrganizer: ObservableObject {
     }
 
     /// 숨길 길이: 구분선에서 앞 앱 메뉴(노치 화면은 노치) 오른쪽 끝까지.
-    ///
-    /// 아일랜드의 상시 날개(재생 중)는 여기서 넣지 않는다. 구분선 길이는 구분선 *왼쪽* 아이콘이 놓일 자리만 정하고,
-    /// 오른쪽 아이콘은 메뉴바 오른쪽 끝에서부터 쌓여 구분선 길이와 상관없이 제자리에 있다. 날개 폭만큼 구분선을 줄이면
-    /// 숨긴 아이콘 하나가 날개 밑(노치 오른쪽 틈)에 놓였다가 날개가 접힐 때 드러날 뿐이다. 날개 밑은 이미 늘어난
-    /// 구분선이 비워 두므로 숨긴 상태에서 날개가 가리는 건 빈 구분선뿐이고, 오른쪽 아이콘이 날개 밑까지 차 있으면
-    /// 설정 페이지가 그 아이콘을 알려 준다(`MenuBarIconArea`).
     private func fittedLength() -> CGFloat {
         guard let window = separator?.button?.window, let screen = window.screen ?? NSScreen.main else {
             return MenuBarOrganizerRules.separatorLength
@@ -180,13 +174,6 @@ final class MenuBarOrganizer: ObservableObject {
 
     /// 지금 구분선의 화면 위치 (설정의 아이콘 목록에서 숨김 영역 판단).
     var separatorFrame: CGRect? { separator?.button?.window?.frame }
-
-    /// 화면 하나의 메뉴바에서 노치·아일랜드(상시 날개 포함)에 가려지는 곳.
-    static func iconArea(on screen: NSScreen, footprints: IslandFootprints) -> MenuBarIconArea {
-        let notchMaxX = screen.safeAreaInsets.top > 0 ? screen.auxiliaryTopRightArea.map { screen.frame.maxX - $0.width } : nil
-        return MenuBarIconArea(screenMinX: screen.frame.minX, screenMaxX: screen.frame.maxX, notchMaxX: notchMaxX,
-                               island: footprints.footprint(for: screen))
-    }
 
     private func scheduleAutoCollapse() {
         let seconds = settings.values.autoCollapseSeconds
@@ -297,8 +284,6 @@ struct MenuBarOrganizerSettingsView: View {
     @ObservedObject var organizer: MenuBarOrganizer
     @State private var icons: [MenuBarIcon] = []
     @ObservedObject private var permissions = PermissionMonitor.shared
-    /// 아일랜드가 메뉴바에서 차지하는 범위 (재생 중 상시 날개가 생기고 없어질 때 안내를 다시 그린다).
-    @ObservedObject private var footprints = IslandFootprints.shared
 
     var body: some View {
         Form {
@@ -365,7 +350,7 @@ struct MenuBarOrganizerSettingsView: View {
             } header: {
                 Text("지금 메뉴바 아이콘 (왼쪽부터)")
             } footer: {
-                Text("노치가 있는 화면에서는 메뉴바 오른쪽에 들어가지 않는 아이콘이 노치 뒤로 가려집니다. 노래가 재생되는 동안(보관함에 파일이 있거나 안 읽은 알림이 있을 때도)에는 노치 아일랜드가 양옆으로 조금 넓어져 노치 바로 오른쪽 아이콘이 더 가려질 수 있습니다. 자주 쓰지 않는 아이콘을 구분선 왼쪽으로 옮겨 숨기면 나머지가 노치와 날개 오른쪽에 들어갑니다.")
+                Text("노치가 있는 화면에서는 메뉴바 오른쪽에 들어가지 않는 아이콘이 노치 뒤로 가려집니다. 자주 쓰지 않는 아이콘을 구분선 왼쪽으로 옮겨 숨기면 나머지가 노치 오른쪽에 들어갑니다.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -378,66 +363,30 @@ struct MenuBarOrganizerSettingsView: View {
 
     @ViewBuilder
     private func status(_ icon: MenuBarIcon) -> some View {
-        let isOwn = icon.bundleIdentifier == Bundle.main.bundleIdentifier
-        if isOwn && isSeparator(icon) {
+        if icon.bundleIdentifier == Bundle.main.bundleIdentifier {
             Text("Islet").font(.caption).foregroundStyle(.secondary)
-        } else if !isOwn, isBehindSeparator(icon) {
+        } else if settings.values.enabled, let sep = organizer.separatorFrame?.minX,
+                  MenuBarOrganizerRules.isHidden(iconMidX: icon.frame.midX, separatorMinX: sep) {
             Label(organizer.isCollapsed ? "숨김" : "숨김 영역", systemImage: "eye.slash").font(.caption).foregroundStyle(.secondary)
         } else {
-            switch area?.coverage(minX: icon.frame.minX, maxX: icon.frame.maxX) ?? .clear {
-            case .always:
-                Label(area?.notchMaxX != nil ? "노치에 가려짐" : "아일랜드에 가려짐", systemImage: "rectangle.topthird.inset.filled")
-                    .font(.caption).foregroundStyle(.orange)
-            case .whileWings:
-                Label(area?.island?.wingsShown == true ? "날개에 가려짐" : "재생 중 가려짐", systemImage: "music.note")
-                    .font(.caption).foregroundStyle(.orange)
-            case .clear:
-                if isOwn {
-                    Text("Islet").font(.caption).foregroundStyle(.secondary)
-                } else {
-                    Label("보임", systemImage: "eye").font(.caption).foregroundStyle(.green)
-                }
-            }
+            Label("보임", systemImage: "eye").font(.caption).foregroundStyle(.green)
         }
     }
 
-    private func isBehindSeparator(_ icon: MenuBarIcon) -> Bool {
-        guard settings.values.enabled, let sep = organizer.separatorFrame?.minX else { return false }
-        return MenuBarOrganizerRules.isHidden(iconMidX: icon.frame.midX, separatorMinX: sep)
-    }
-
-    /// 메뉴바 정리의 구분선 자신 (숨기는 동안 길게 늘어나 있어 아이콘 수에 넣지 않는다).
-    private func isSeparator(_ icon: MenuBarIcon) -> Bool {
-        guard let sep = organizer.separatorFrame else { return false }
-        return abs(icon.frame.minX - sep.minX) < 2 && abs(icon.frame.width - sep.width) < 2
-    }
-
-    /// 메뉴바 아이콘이 놓인 화면: 가장 오른쪽 아이콘이 있는 화면, 못 찾으면 노치 화면, 그것도 없으면 주 화면.
-    private var menuBarScreen: NSScreen? {
-        if let x = icons.last?.frame.midX, let screen = NSScreen.screens.first(where: { $0.frame.minX <= x && x < $0.frame.maxX }) {
-            return screen
-        }
-        return NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.screens.first
-    }
-
-    private var area: MenuBarIconArea? {
-        _ = footprints.byDisplay   // 바뀌면 다시 그리게
-        return menuBarScreen.map { MenuBarOrganizer.iconArea(on: $0, footprints: footprints) }
-    }
-
-    /// 노치·아일랜드(재생 중 상시 날개 포함)에 가려지는 아이콘 안내.
+    /// 노치 화면에서 아이콘이 노치 오른쪽에 다 들어가는지.
     private var notchNote: String? {
-        guard let area else { return nil }
-        // 숨김 영역 아이콘과 구분선 자신은 빼고, 오른쪽에 보여야 할 아이콘만 본다.
+        guard let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }),
+              let right = screen.auxiliaryTopRightArea?.width else { return nil }
+        let separator = settings.values.enabled ? organizer.separatorFrame : nil
+        // 숨김 영역 아이콘과, 숨기는 동안 길게 늘어난 구분선 자신은 빼고 센다.
         let visible = icons.filter { icon in
-            icon.frame.width < 1000 && !isSeparator(icon) && !isBehindSeparator(icon)
-                && icon.frame.midX >= area.screenMinX && icon.frame.midX < area.screenMaxX
+            icon.frame.width < 1000
+                && !(separator.map { MenuBarOrganizerRules.isSeparator(icon.frame, separator: $0) } ?? false)
+                && !(separator.map { MenuBarOrganizerRules.isHidden(iconMidX: icon.frame.midX, separatorMinX: $0.minX) } ?? false)
         }
-        // 노치는 아이콘 폭으로 어림하고(노치 뒤로 밀린 아이콘은 위치를 알 수 없음), 날개는 지금 놓인 위치로 센다.
-        let notchCount = MenuBarOrganizerRules.estimatedIconCount(overflow: area.alwaysCoveredWidth(iconWidths: visible.map(\.frame.width)))
-        let wingCount = area.wingCoveredCount(visible.map { $0.frame.minX...$0.frame.maxX })
-        return MenuBarOrganizerRules.coverageNote(notchCount: notchCount, wingCount: wingCount,
-                                                  wingsShown: area.island?.wingsShown == true, hasNotch: area.notchMaxX != nil)
+        // 메뉴바 오른쪽 끝의 시계·제어 센터 몫은 대략 빼고 본다.
+        let over = MenuBarOrganizerRules.overflow(iconWidths: visible.map(\.frame.width), available: right - 120)
+        return over > 0 ? "노치 화면에서 아이콘 약 \(Int((over / 30).rounded(.up)))개가 노치에 가려질 수 있습니다. 덜 쓰는 아이콘을 구분선 왼쪽으로 옮겨 보세요." : nil
     }
 
     private func reload() {
