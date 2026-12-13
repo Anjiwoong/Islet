@@ -340,7 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         size: CGSize(width: 700, height: 240), name: "island-shelf-drop", to: dir, titled: false)
         demoShelf.add(demoFiles.reversed(), mode: .reference)
         Snapshot.render(island.snapshotView(tab: .shelf, shelf: demoShelf), size: CGSize(width: 700, height: 240), name: "island-shelf", to: dir, titled: false)
-        // 접힌 모양(상시 표시): 재생 중 · 재생 중 + 안 읽은 알림 · 노치 없는 화면 · 보관함만. 빨간 점선은 (가상) 노치 자리.
+        // 접힌 모양(상시 표시): 재생 중(넓어지지 않음) · 재생 중 + 안 읽은 알림 · 노치 없는 화면 · 보관함만. 빨간 점선은 (가상) 노치 자리.
         let emptyShelf = ShelfStore(directory: shelfDir.appendingPathComponent("empty-collapsed"))
         let collapsedSize = CGSize(width: 700, height: 240)
         Snapshot.render(island.snapshotView(tab: nil, shelf: emptyShelf, inbox: NotificationInbox(), markNotch: true),

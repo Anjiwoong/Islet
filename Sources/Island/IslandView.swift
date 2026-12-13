@@ -37,7 +37,7 @@ final class IslandViewModel: ObservableObject {
     /// 탭 표시·순서 (설정 › 노치 구성).
     let layout: QuickLayoutStore
     let tools = QuickTools.shared
-    /// 방해금지 (켜 두면 접힌 노치가 재생·알림·보관 개수로 넓어지지 않는다).
+    /// 방해금지 (켜 두면 접힌 노치가 알림·보관 개수로 넓어지지 않는다).
     var quiet = QuietMode.shared
     var inbox = NotificationInbox()
     var screenshots = ScreenshotStore(defaults: nil)
@@ -59,9 +59,11 @@ final class IslandViewModel: ObservableObject {
     var shelfCount: Int { shelfEnabled ? shelf.items.count : 0 }
     /// 접힌 노치 옆 안 읽은 알림 개수 (배지를 끄면 0).
     var unreadCount: Int { showUnreadBadge ? inbox.unreadCount : 0 }
-    /// 접힌 상태에서 노치 양옆을 넓힐 일이 있는지 (재생 중·보관 중·안 읽은 알림). 방해금지 중에는 넓히지 않는다.
+    /// 접힌 상태에서 노치를 넓힐 일이 있는지 (보관 중·안 읽은 알림). 방해금지 중에는 넓히지 않는다.
+    /// 재생 중이라는 것만으로는 넓히지 않는다 — 앱 메뉴·메뉴바 아이콘을 가리지 않게. 재생 중임은 곡이 바뀔 때 잠깐 뜨는
+    /// 날개와 펼친 아일랜드의 음악 화면으로만 알 수 있다.
     var hasCollapsedActivity: Bool {
-        QuietModePolicy.allowsCollapsedActivity(quiet: quiet.isOn) && (music?.isPlaying == true || shelfCount > 0 || unreadCount > 0)
+        QuietModePolicy.allowsCollapsedActivity(quiet: quiet.isOn) && (shelfCount > 0 || unreadCount > 0)
     }
 
     /// 펼친 아일랜드 화면(둘레 버튼): 노치 구성에서 켠 것을 그 순서대로.
@@ -235,47 +237,37 @@ struct IslandView: View {
     @ViewBuilder
     private var collapsed: some View {
         if model.geometry.attachedToTop {
-            // 노치 모양: 가운데는 비워 두고(실제 노치 자리), 재생 중·보관 중·안 읽은 알림이 있을 때만 왼쪽 날개에
-            // 앨범 아트(재생 중) · 종(안 읽은 알림) · 보관함 하나와, 그 오른쪽에 안 읽은 개수 · 보관 개수 · 파형 중 하나.
+            // 노치 모양: 가운데는 비워 두고(실제 노치 자리), 보관 중·안 읽은 알림이 있을 때만 왼쪽 날개에
+            // 종(안 읽은 알림) 또는 보관함 아이콘과 그 개수. 재생 중이라는 것만으로는 아무것도 보이지 않는다.
             // 오른쪽은 노치 폭을 넘지 않는다 (노치 바로 오른쪽 메뉴바 아이콘을 가리지 않게, 노치 안쪽은 카메라 자리라 비워 둠).
             if case .collapsed(true) = model.mode {
-                let playing = model.music?.isPlaying == true
-                let icon = model.geometry.activityIconSize
                 HStack(spacing: 0) {
                     HStack(spacing: IslandGeometry.activitySpacing) {
                         Group {
-                            if playing {
-                                artwork(size: icon, radius: 4)
-                            } else if model.unreadCount > 0 {
+                            if model.unreadCount > 0 {
                                 Image(systemName: "bell.fill").font(.system(size: 12, weight: .semibold)).opacity(0.9)
                             } else {
                                 Image(systemName: "tray.full.fill").font(.system(size: 12, weight: .semibold)).opacity(0.85)
                             }
                         }
-                        .frame(width: icon)
+                        .frame(width: IslandGeometry.activityIconSlot)
                         if model.unreadCount > 0 {
                             UnreadBadge(count: model.unreadCount)
                         } else if model.shelfCount > 0 {
                             ShelfCountBadge(count: model.shelfCount)
-                        } else if let music = model.music {
-                            EqualizerBars(isPlaying: music.isPlaying).frame(width: 14, height: 10)
                         }
                     }
                     .padding(.leading, IslandGeometry.activityOuterPadding)
                     .padding(.trailing, IslandGeometry.activityInnerPadding)
-                    .frame(width: model.geometry.activityWing, alignment: .leading)
+                    .frame(width: IslandGeometry.activityWing, alignment: .leading)
                     Spacer(minLength: 0)   // 실제(또는 가상) 노치 자리
                 }
                 .frame(maxHeight: .infinity)
             }
         } else {
+            // 메뉴바 아래 알약도 같은 규칙: 재생 중 곡 정보는 상시로 보이지 않는다.
             HStack(spacing: 6) {
-                if let music = model.music {
-                    artwork(size: max(14, model.geometry.collapsedHeight - 10), radius: 4)
-                    Text(music.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
-                    Spacer(minLength: 0)
-                    EqualizerBars(isPlaying: music.isPlaying).frame(width: 16, height: 12)
-                } else if model.unreadCount > 0 {
+                if model.unreadCount > 0 {
                     Image(systemName: "bell.fill").font(.system(size: 11, weight: .semibold))
                     Text("알림").font(.system(size: 11, weight: .medium))
                     Spacer(minLength: 0)

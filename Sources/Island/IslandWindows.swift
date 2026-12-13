@@ -653,8 +653,8 @@ final class IslandManager {
         controllers.values.forEach { $0.setExpanded(false) }
     }
 
-    /// 곡 정보·보관함 개수가 바뀌면 접힌 모양(활동 표시 유무)을 갱신.
-    func nowPlayingChanged() {
+    /// 보관함 개수·안 읽은 알림·방해금지가 바뀌면 접힌 모양(활동 표시 유무)을 갱신.
+    func collapsedActivityChanged() {
         controllers.values.forEach { $0.refreshCollapsed() }
     }
 

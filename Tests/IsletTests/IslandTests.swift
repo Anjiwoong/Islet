@@ -71,17 +71,17 @@ final class IslandGeometryTests: XCTestCase {
         XCTAssertEqual(idle.maxY, 982)
         XCTAssertEqual(idle.midX, 756, accuracy: 0.5)
         let active = notched.frame(for: .collapsed(hasActivity: true))
-        // 재생 중: 왼쪽 날개만 (바깥 여백 12 + 앨범 아트 20 + 간격 5 + 배지 자리 22 + 안쪽 여백 4)
-        XCTAssertEqual(notched.activityWing, 63)
-        XCTAssertEqual(active.width, 185 + 63)
+        // 보관 중·안 읽은 알림: 왼쪽 날개만 (바깥 여백 12 + 종·보관함 14 + 간격 4 + 개수 배지 22 + 안쪽 여백 4)
+        XCTAssertEqual(IslandGeometry.activityWing, 56)
+        XCTAssertEqual(active.width, 185 + 56)
         XCTAssertEqual(active.maxX, idle.maxX)          // 오른쪽은 노치 그대로
-        XCTAssertEqual(active.minX, idle.minX - 63)
+        XCTAssertEqual(active.minX, idle.minX - 56)
         let expanded = notched.frame(for: .expanded)
         XCTAssertEqual(expanded.maxY, 982)
         XCTAssertEqual(expanded.height, 118 + 32) // 노치 높이 윗줄 + 얕은 본문
     }
 
-    /// 오래 떠 있는 접힌 모양(재생 중·보관 중·안 읽은 알림)은 노치(가상 노치) 오른쪽 끝을 넘지 않는다.
+    /// 오래 떠 있는 접힌 모양(보관 중·안 읽은 알림)은 노치(가상 노치) 오른쪽 끝을 넘지 않는다.
     /// 노치 바로 오른쪽 메뉴바 아이콘을 가리지 않기 위해서다. 잠깐 뜨는 알림 날개는 그대로 양옆으로 넓어진다.
     func testCollapsedActivityNeverExtendsRightOfNotch() {
         let screens: [(CGRect, CGSize?, CGFloat)] = [
@@ -99,20 +99,59 @@ final class IslandGeometryTests: XCTestCase {
             let active = g.frame(for: .collapsed(hasActivity: true))
             XCTAssertLessThanOrEqual(active.maxX, notchMaxX + 0.5, "\(frame)")   // 반올림 0.5 까지
             XCTAssertEqual(active.maxX, idle.maxX, "\(frame)")
-            XCTAssertGreaterThan(idle.minX - active.minX, 40, "\(frame)")        // 왼쪽 날개에 아트 + 배지
-            XCTAssertEqual(g.horizontalOffset(for: .collapsed(hasActivity: true)), -g.activityWing / 2)
+            XCTAssertEqual(idle.minX - active.minX, 56, accuracy: 1, "\(frame)")  // 왼쪽 날개에 종·보관함 + 개수
+            XCTAssertEqual(g.horizontalOffset(for: .collapsed(hasActivity: true)), -IslandGeometry.activityWing / 2)
             XCTAssertEqual(g.horizontalOffset(for: .collapsed(hasActivity: false)), 0)
             // 잠깐 뜨는 알림 날개는 오른쪽으로도 넓어진다 (그대로)
             XCTAssertGreaterThan(g.frame(for: .notification(left: 60, right: 200)).maxX, notchMaxX + 100)
         }
-        // 15인치 Air 실제 값: 노치 646...825, 재생 중 583...825
+        // 15인치 Air 실제 값: 노치 646...825, 보관 중·안 읽은 알림 590...825
         let air = IslandGeometry(screenFrame: screens[1].0, notch: screens[1].1, menuBarHeight: 37, placement: .overMenuBar)
-        XCTAssertEqual(air.frame(for: .collapsed(hasActivity: true)).minX, 583)
+        XCTAssertEqual(air.frame(for: .collapsed(hasActivity: true)).minX, 590)
         XCTAssertEqual(air.frame(for: .collapsed(hasActivity: true)).maxX, 825)
         // 메뉴바 아래 알약은 메뉴바를 가리지 않으므로 그대로 가운데 정렬
         let pill = IslandGeometry(screenFrame: screens[3].0, notch: nil, menuBarHeight: 25, placement: .belowMenuBar)
         XCTAssertEqual(pill.horizontalOffset(for: .collapsed(hasActivity: true)), 0)
         XCTAssertEqual(pill.frame(for: .collapsed(hasActivity: true)).midX, screens[3].0.midX, accuracy: 0.5)
+    }
+
+    /// 재생 중이라는 것만으로는 접힌 노치가 넓어지지 않는다 (재생하지 않을 때와 같은 모양).
+    /// 보관 중·안 읽은 알림의 상시 표시는 그대로 남는다.
+    @MainActor
+    func testPlayingAloneKeepsCollapsedNotchUnchanged() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("IslandPlaying.\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let nowPlaying = NowPlayingCenter()
+        let model = IslandViewModel(geometry: notched, nowPlaying: nowPlaying, shelf: ShelfStore(directory: dir))
+        model.quiet = QuietMode(defaults: makeTestDefaults())
+        XCTAssertFalse(model.hasCollapsedActivity)
+        let idle = notched.frame(for: .collapsed(hasActivity: model.hasCollapsedActivity))
+        nowPlaying.setPreview(NowPlayingInfo(title: "곡", artist: "가수", album: nil, duration: 200, elapsed: 10,
+                                             timestamp: Date(), playbackRate: 1, isPlaying: true))
+        XCTAssertEqual(model.music?.isPlaying, true)
+        XCTAssertFalse(model.hasCollapsedActivity)
+        XCTAssertEqual(notched.frame(for: .collapsed(hasActivity: model.hasCollapsedActivity)), idle)
+        // 안 읽은 알림이 있으면 그 표시는 그대로 (왼쪽으로만)
+        model.inbox.add(NotificationInbox.Item(appName: "메일", appBundleIdentifier: "com.example.mail",
+                                               title: "제목", subtitle: nil, body: nil, bannerID: nil))
+        XCTAssertTrue(model.hasCollapsedActivity)
+        XCTAssertEqual(notched.frame(for: .collapsed(hasActivity: model.hasCollapsedActivity)).maxX, idle.maxX)
+    }
+
+    /// 곡이 바뀔 때 잠깐 뜨는 날개는 그대로 뜬다 (재생 중임을 알 수 있는 곳).
+    @MainActor
+    func testTrackChangeWingStillShows() {
+        let event = IsletEvent(kind: .music, symbol: "music.note", title: "Midnight Harbor", detail: "Low Tide Club")
+        let settings = IslandSettings(defaults: makeTestDefaults())
+        XCTAssertTrue(IslandManager.accepts(event, settings: settings, quiet: false))
+        guard case .notification(let left, let right) = IslandNotice.mode(for: event, geometry: notched) else {
+            return XCTFail("곡 변경은 노치 양옆 날개로 떠야 한다")
+        }
+        let idle = notched.frame(for: .collapsed(hasActivity: false))
+        let wing = notched.frame(for: .notification(left: left, right: right))
+        XCTAssertLessThan(wing.minX, idle.minX)
+        XCTAssertGreaterThan(wing.maxX, idle.maxX)
+        XCTAssertEqual(event.duration ?? 2.2, 2.2)   // 따로 정하지 않으면 약 2.2초
     }
 
     func testExternalScreenBelowMenuBar() {
@@ -137,9 +176,9 @@ final class IslandGeometryTests: XCTestCase {
         XCTAssertEqual(f.height, 30)                 // 메뉴바 높이와 같음
         XCTAssertEqual(f.width, IslandGeometry.virtualNotchWidth)
         XCTAssertEqual(f.midX, 960, accuracy: 0.5)
-        // 메뉴바 높이 30 → 앨범 아트 18: 12 + 18 + 5 + 22 + 4 = 61, 왼쪽으로만
+        // 보관 중·안 읽은 알림: 왼쪽으로만 56 (메뉴바 높이와 상관없음)
         let active = g.frame(for: .collapsed(hasActivity: true))
-        XCTAssertEqual(active.width, 190 + 61)
+        XCTAssertEqual(active.width, 190 + 56)
         XCTAssertEqual(active.maxX, f.maxX)
         // 펼쳐도 위에 붙은 채 아래로 자란다
         let e = g.frame(for: .expanded)

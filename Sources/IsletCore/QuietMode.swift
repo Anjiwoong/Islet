@@ -43,6 +43,6 @@ public enum QuietModePolicy {
         !(quiet && automaticKinds.contains(kind))
     }
 
-    /// 방해금지 중에는 접힌 노치도 재생 중·안 읽은 알림·보관 개수로 넓어지지 않는다.
+    /// 방해금지 중에는 접힌 노치도 안 읽은 알림·보관 개수로 넓어지지 않는다.
     public static func allowsCollapsedActivity(quiet: Bool) -> Bool { !quiet }
 }

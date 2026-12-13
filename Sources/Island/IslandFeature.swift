@@ -91,29 +91,23 @@ public final class IslandFeature: IsletFeature {
         nowPlaying.onTrackChange = { info in
             IsletEvents.post(IsletEvent(kind: .music, symbol: "music.note", title: info.title, detail: info.artist))
         }
-        nowPlaying.$info
-            .map { $0?.isPlaying == true }
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.manager.nowPlayingChanged() }
-            .store(in: &cancellables)
         inbox.$items
             .map { $0.contains { !$0.isRead } }
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.manager.nowPlayingChanged() }
+            .sink { [weak self] _ in self?.manager.collapsedActivityChanged() }
             .store(in: &cancellables)
         // 방해금지를 켜고 끄면 접힌 노치 모양(재생·알림 날개)을 다시 정한다.
         QuietMode.shared.$isOn
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.manager.nowPlayingChanged() }
+            .sink { [weak self] _ in self?.manager.collapsedActivityChanged() }
             .store(in: &cancellables)
         shelf.$items
             .map(\.count)
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.manager.nowPlayingChanged() }
+            .sink { [weak self] _ in self?.manager.collapsedActivityChanged() }
             .store(in: &cancellables)
         let post: (IsletEvent) -> Void = { IsletEvents.post($0) }
         power.onEvent = post
@@ -310,7 +304,11 @@ struct IslandSettingsView: View {
                     Toggle("마우스를 올리면 펼치기 (끄면 클릭으로만)", isOn: $settings.values.expandOnHover)
                 }
                 Section("음악") {
-                    Toggle("지금 재생 중 표시 · 컨트롤", isOn: $settings.values.showMusic)
+                    Toggle(isOn: $settings.values.showMusic) {
+                        Text("지금 재생 중 표시 · 컨트롤")
+                        Text("곡이 바뀔 때 노치 양옆에 제목과 아티스트가 잠깐 보이고, 펼친 아일랜드의 음악 화면에서 재생을 제어합니다. 재생하는 동안에도 접힌 노치는 넓어지지 않아 앱 메뉴와 메뉴바 아이콘을 가리지 않습니다.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     LabeledContent("정보 출처", value: nowPlaying.backend.description)
                     if let info = nowPlaying.info {
                         LabeledContent("지금 재생 중", value: [info.title, info.artist].compactMap { $0 }.joined(separator: " — "))

@@ -86,7 +86,7 @@ public struct IslandGeometry: Equatable, Sendable {
         case .notification(let l, let r):
             return (Self.clamp(r, Self.rightWingRange) - Self.clamp(l, Self.leftWingRange)) / 2
         case .collapsed(true):
-            return -activityWing / 2
+            return -Self.activityWing / 2
         default:
             return 0
         }
@@ -128,21 +128,19 @@ public struct IslandGeometry: Equatable, Sendable {
     /// 노치 아래 모서리 바깥으로 살짝 퍼지는 곡선(진짜 노치의 위쪽 모서리 모양) 폭.
     public static let topFlare: CGFloat = 6
 
-    /// 상시 표시(재생 중·보관 중·안 읽은 알림)의 왼쪽 날개 안쪽 여백: 바깥(곡선 포함)과 노치 쪽.
+    /// 상시 표시(보관 중·안 읽은 알림)의 왼쪽 날개 안쪽 여백: 바깥(곡선 포함)과 노치 쪽.
     public static let activityOuterPadding: CGFloat = topFlare + 6
     public static let activityInnerPadding: CGFloat = 4
-    /// 왼쪽 날개에서 앨범 아트(또는 종·보관함)와 파형·개수 배지 사이 간격, 배지 자리 폭 (두 자리 수까지).
-    public static let activitySpacing: CGFloat = 5
+    /// 왼쪽 날개의 종·보관함 아이콘 자리, 아이콘과 개수 배지 사이 간격, 배지 자리 폭 (두 자리 수까지).
+    public static let activityIconSlot: CGFloat = 14
+    public static let activitySpacing: CGFloat = 4
     public static let activityBadgeSlot: CGFloat = 22
 
-    /// 상시 표시 왼쪽 날개의 앨범 아트 크기.
-    public var activityIconSize: CGFloat { max(14, collapsedHeight - 12) }
-
-    /// 상시 표시(재생 중·보관 중·안 읽은 알림)일 때 노치 **왼쪽으로만** 넓어지는 폭.
+    /// 상시 표시(보관 중·안 읽은 알림)일 때 노치 **왼쪽으로만** 넓어지는 폭: 종·보관함 아이콘과 개수만 들어갈 만큼.
     /// 오른쪽은 노치(또는 가상 노치) 폭을 넘지 않아 노치 바로 오른쪽 메뉴바 아이콘을 가리지 않는다.
-    /// 앨범 아트(또는 종·보관함) 하나와 파형·개수 배지 하나가 나란히 들어간다.
-    public var activityWing: CGFloat {
-        (Self.activityOuterPadding + activityIconSize + Self.activitySpacing + Self.activityBadgeSlot + Self.activityInnerPadding).rounded(.up)
+    /// 재생 중이라는 것만으로는 넓어지지 않는다 (`IslandViewModel.hasCollapsedActivity`).
+    public static var activityWing: CGFloat {
+        (activityOuterPadding + activityIconSlot + activitySpacing + activityBadgeSlot + activityInnerPadding).rounded(.up)
     }
 
     /// 접힌 상태의 높이: 노치 화면은 노치 높이, 메뉴바 겹침은 메뉴바 높이.
@@ -158,7 +156,7 @@ public struct IslandGeometry: Equatable, Sendable {
             if attachedToTop {
                 // 노치(또는 가상 노치)에 딱 맞추고, 활동이 있을 때만 왼쪽으로 넓힌다 (오른쪽은 노치 폭 그대로).
                 let base = notch?.width ?? Self.virtualNotchWidth
-                return CGSize(width: base + (hasActivity ? activityWing : 0), height: collapsedHeight)
+                return CGSize(width: base + (hasActivity ? Self.activityWing : 0), height: collapsedHeight)
             }
             return CGSize(width: hasActivity ? 150 : 110, height: collapsedHeight)
         case .notification(let l, let r):
