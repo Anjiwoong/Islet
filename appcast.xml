@@ -7,6 +7,28 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Islet 업데이트</description>
     <language>ko</language>
     <item>
+      <title>Islet 1.6.2</title>
+      <pubDate>Mon, 14 Dec 2026 02:34:05 GMT</pubDate>
+      <sparkle:version>11</sparkle:version>
+      <sparkle:shortVersionString>1.6.2</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:fullReleaseNotesLink>https://github.com/Anjiwoong/Islet/releases/tag/v1.6.2</sparkle:fullReleaseNotesLink>
+      <description>&lt;p&gt;Islet 1.6.2 — 한눈에 알아보는 알림 배지.&lt;/p&gt;
+&lt;h3&gt;달라진 점&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;접힌 노치 옆 빨간 배지는 이제 안 읽은 알림 건수가 아니라 안 읽은 알림이 있는 앱 수를 보여 줍니다. 같은 앱에서 알림이 여러 건 와도 1, 두 앱에서 왔다면 2입니다. 어느 앱에서 왔는지 알 수 없는 알림은 한 건마다 하나로 셉니다.&lt;/li&gt;
+&lt;li&gt;펼친 아일랜드 위쪽 상태 줄의 알림 표시도 같은 방식으로 셉니다.&lt;/li&gt;
+&lt;li&gt;설정 › 아일랜드의 문구를 &amp;#x27;안 읽은 알림이 있는 앱 수를 접힌 노치 옆에 표시&amp;#x27;로 바꿨습니다. 펼친 아일랜드의 &amp;#x27;알림&amp;#x27; 탭을 열면 읽음으로 바뀌어 배지가 사라지는 것은 그대로입니다.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3&gt;설치&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;1.6.1 과 같은 인증서로 서명해 권한을 다시 켤 필요가 없습니다.&lt;/li&gt;
+&lt;li&gt;내려받은 Islet.zip 의 SHA-256 을 릴리스 페이지의 &amp;#x27;받은 파일 확인&amp;#x27; 값과 먼저 비교하세요 (터미널에서 shasum -a 256 Islet.zip).&lt;/li&gt;
+&lt;li&gt;요구 사항: Apple Silicon, macOS 14 이상 (앱별 볼륨은 macOS 14.2 이상).&lt;/li&gt;
+&lt;/ul&gt;</description>
+      <enclosure url="https://github.com/Anjiwoong/Islet/releases/download/v1.6.2/Islet.zip" length="6527151" type="application/octet-stream" sparkle:edSignature="FhSJBOZSvj5Chs4t5NpijERMbwxV+Ozn0LblYfXDeSNBoCkN0ehLW6oS3d4/vMUn8BOsN6QBbnyJGBm70A5MBQ=="></enclosure>
+    </item>
+    <item>
       <title>Islet 1.6.1</title>
       <pubDate>Sun, 13 Dec 2026 07:10:43 GMT</pubDate>
       <sparkle:version>10</sparkle:version>
@@ -281,6 +303,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: jvg/GKBKyqnRBkQ8LISts8EmwxFNr2L2q+qmWoeYPsZYQb+pcK4m8mD39CwFz9YCbms9c9yt1zf2O++DdEK9Ag==
-length: 29242
+edSignature: wwZXbXOJtV/ZQ+ctcWh61Xrhv0+nL+3v0p+suA1BOvDHEwtXbiuMMvWCL/gQgS7e7Ejam1vxjtQKumFEaD0qBA==
+length: 31290
 -->
