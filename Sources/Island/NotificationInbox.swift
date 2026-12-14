@@ -132,8 +132,21 @@ public final class NotificationInbox: ObservableObject {
 
     // MARK: 계산
 
-    /// 안 읽은 개수 (접힌 노치 배지).
+    /// 안 읽은 알림 건수.
     public var unreadCount: Int { items.filter { !$0.isRead }.count }
+
+    /// 안 읽은 알림이 있는 앱 수 (접힌 노치·상태 줄 배지). 같은 앱에서 여러 건 와도 1로 센다.
+    public var unreadAppCount: Int { Self.unreadAppCount(items) }
+
+    /// 안 읽은 알림이 있는 앱 수 (순수 계산 — 테스트 대상). 번들 ID 를 모르는 알림은 한 건마다 앱 하나로 센다.
+    nonisolated public static func unreadAppCount(_ items: [Item]) -> Int {
+        var bundles = Set<String>()
+        var unknown = 0
+        for item in items where !item.isRead {
+            if let bid = item.appBundleIdentifier { bundles.insert(bid) } else { unknown += 1 }
+        }
+        return bundles.count + unknown
+    }
 
     /// 앱별 묶음: 최근 알림이 온 앱부터 (순수 계산 — 테스트 대상).
     public var groups: [Group] { Self.group(items) }

@@ -108,6 +108,65 @@ final class NotificationInboxTests: XCTestCase {
         XCTAssertTrue(values.showUnreadBadge)
         XCTAssertEqual(values.notificationRetention.maxAge, 3 * 86_400)
     }
+
+    // MARK: 배지 숫자 = 안 읽은 알림이 있는 앱 수
+
+    func testSameAppManyNotificationsCountAsOneApp() {
+        let inbox = NotificationInbox()
+        for n in 1...5 { inbox.add(item("chat", "\(n)")) }
+        XCTAssertEqual(inbox.unreadCount, 5)
+        XCTAssertEqual(inbox.unreadAppCount, 1)
+    }
+
+    func testTwoAppsCountAsTwo() {
+        let inbox = NotificationInbox()
+        inbox.add(item("chat", "1"))
+        inbox.add(item("chat", "2"))
+        inbox.add(item("chat", "3"))
+        inbox.add(item("work", "4"))
+        XCTAssertEqual(inbox.unreadAppCount, 2)
+    }
+
+    func testAppCountDropsWhenOneAppIsCleared() {
+        let inbox = NotificationInbox()
+        inbox.add(item("chat", "1"))
+        inbox.add(item("chat", "2"))
+        inbox.add(item("work", "3"))
+        XCTAssertEqual(inbox.unreadAppCount, 2)
+        // 앱을 열면 그 앱 알림이 사라진다 (기본 동작).
+        inbox.appWasSeen(bundleIdentifier: "com.example.chat", behavior: .remove)
+        XCTAssertEqual(inbox.unreadAppCount, 1)
+        // 묶음 지우기로 정리해도 줄어든다.
+        inbox.removeGroup("com.example.work")
+        XCTAssertEqual(inbox.unreadAppCount, 0)
+    }
+
+    func testAppCountDropsWhenOneAppIsMarkedRead() {
+        let inbox = NotificationInbox()
+        inbox.add(item("chat", "1"))
+        inbox.add(item("chat", "2"))
+        inbox.add(item("work", "3"))
+        inbox.appWasSeen(bundleIdentifier: "com.example.chat", behavior: .markRead)
+        XCTAssertEqual(inbox.items.count, 3)
+        XCTAssertEqual(inbox.unreadAppCount, 1)
+        // 한 앱에서 일부만 읽어도 남은 안 읽은 알림이 있으면 그 앱은 계속 센다.
+        inbox.add(item("chat", "4"))
+        inbox.add(item("chat", "5"))
+        inbox.markRead(inbox.items[0].id)
+        XCTAssertEqual(inbox.unreadAppCount, 2)
+    }
+
+    func testNotificationsWithoutBundleIDEachCountAsOneApp() {
+        let inbox = NotificationInbox()
+        let unknown = { (t: String) in
+            NotificationInbox.Item(appName: "알 수 없음", appBundleIdentifier: nil, title: t, subtitle: nil, body: nil)
+        }
+        inbox.add(unknown("1"))
+        inbox.add(unknown("2"))
+        inbox.add(item("chat", "3"))
+        inbox.add(item("chat", "4"))
+        XCTAssertEqual(inbox.unreadAppCount, 3)
+    }
 }
 
 @MainActor

@@ -330,7 +330,7 @@ struct IslandSettingsView: View {
                             LabeledContent("표시 시간", value: "\(Int(settings.values.notificationSeconds))초")
                         }
                         Toggle(isOn: $settings.values.showUnreadBadge) {
-                            Text("안 읽은 알림 개수를 접힌 노치 옆에 표시")
+                            Text("안 읽은 알림이 있는 앱 수를 접힌 노치 옆에 표시")
                             Text("펼친 아일랜드의 '알림' 탭을 열면 읽음으로 바뀌어 배지가 사라집니다.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }

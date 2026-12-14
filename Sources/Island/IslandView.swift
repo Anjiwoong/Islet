@@ -8,7 +8,7 @@ final class IslandViewModel: ObservableObject {
     @Published var mode: IslandGeometry.Mode = .collapsed(hasActivity: false)
     @Published var event: IsletEvent?
     @Published var showMusic = true
-    /// 안 읽은 알림 개수 배지 (설정).
+    /// 안 읽은 알림(앱 수) 배지 (설정).
     @Published var showUnreadBadge = true
     /// 펼친 상태의 탭.
     @Published var tab: IslandTab = .music
@@ -57,8 +57,8 @@ final class IslandViewModel: ObservableObject {
     var music: NowPlayingInfo? { showMusic ? nowPlaying.info : nil }
     /// 접힌 상태에서 보관함 개수 배지를 보일지.
     var shelfCount: Int { shelfEnabled ? shelf.items.count : 0 }
-    /// 접힌 노치 옆 안 읽은 알림 개수 (배지를 끄면 0).
-    var unreadCount: Int { showUnreadBadge ? inbox.unreadCount : 0 }
+    /// 접힌 노치 옆 배지 숫자: 안 읽은 알림이 있는 앱 수 (배지를 끄면 0).
+    var unreadCount: Int { showUnreadBadge ? inbox.unreadAppCount : 0 }
     /// 접힌 상태에서 노치를 넓힐 일이 있는지 (보관 중·안 읽은 알림). 방해금지 중에는 넓히지 않는다.
     /// 재생 중이라는 것만으로는 넓히지 않는다 — 앱 메뉴·메뉴바 아이콘을 가리지 않게. 재생 중임은 곡이 바뀔 때 잠깐 뜨는
     /// 날개와 펼친 아일랜드의 음악 화면으로만 알 수 있다.
@@ -569,7 +569,7 @@ struct ShelfCountBadge: View {
     }
 }
 
-/// 접힌 노치 왼쪽 날개의 안 읽은 알림 개수 (빨간 배지).
+/// 접힌 노치 왼쪽 날개의 안 읽은 알림이 있는 앱 수 (빨간 배지).
 struct UnreadBadge: View {
     let count: Int
 

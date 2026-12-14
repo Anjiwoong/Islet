@@ -118,10 +118,10 @@ struct IslandStatusStrip: View {
     var body: some View {
         HStack(spacing: 10) {
             if inbox.unreadCount > 0 {
-                Label("\(inbox.unreadCount)", systemImage: "bell.badge.fill")
+                Label("\(inbox.unreadAppCount)", systemImage: "bell.badge.fill")
                     .font(.system(size: 11, weight: .medium).monospacedDigit())
                     .foregroundStyle(.white.opacity(0.85))
-                    .help("안 읽은 알림")
+                    .help("안 읽은 알림이 있는 앱 수")
             }
             if tools.keyboardCleanActive {
                 Image(systemName: "keyboard.badge.ellipsis").font(.system(size: 12)).foregroundStyle(.orange)

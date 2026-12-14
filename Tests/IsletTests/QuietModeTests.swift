@@ -87,10 +87,13 @@ final class QuietModeTests: XCTestCase {
         model.quiet = quiet
         model.inbox.add(NotificationInbox.Item(appName: "메일", appBundleIdentifier: "com.example.mail",
                                                title: "제목", subtitle: nil, body: nil, bannerID: nil))
+        model.inbox.add(NotificationInbox.Item(appName: "메일", appBundleIdentifier: "com.example.mail",
+                                               title: "제목 2", subtitle: nil, body: nil, bannerID: nil))
+        XCTAssertEqual(model.unreadCount, 1, "같은 앱 알림 여러 건은 배지에 1로")
         XCTAssertTrue(model.hasCollapsedActivity)
         quiet.isOn = true
         XCTAssertFalse(model.hasCollapsedActivity)
-        XCTAssertEqual(model.inbox.unreadCount, 1)
+        XCTAssertEqual(model.inbox.unreadCount, 2)
         quiet.isOn = false
         XCTAssertTrue(model.hasCollapsedActivity)
     }
