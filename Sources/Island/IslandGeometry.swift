@@ -16,6 +16,35 @@ public enum IslandPlacement: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// 외부 모니터(내장 화면이 아닌 노치 없는 화면)에서 아일랜드 크기.
+public enum IslandExternalSize: String, Codable, CaseIterable, Sendable {
+    /// 화면 크기와 메뉴바 높이에 맞춰 정한다.
+    case auto
+    case small
+    case medium
+    /// 내장 노치 화면과 같은 크기 (배율 1).
+    case large
+
+    public var title: String {
+        switch self {
+        case .auto: "자동"
+        case .small: "작게"
+        case .medium: "보통"
+        case .large: "크게"
+        }
+    }
+
+    /// 고정 배율 (자동은 nil).
+    var fixedScale: CGFloat? {
+        switch self {
+        case .auto: nil
+        case .small: 0.75
+        case .medium: 0.85
+        case .large: 1
+        }
+    }
+}
+
 /// 화면 하나에 대한 아일랜드 배치 계산 (순수 값 — 단위 테스트 대상).
 /// 좌표는 NSScreen 과 같은 Cocoa 좌표(좌하단 원점).
 public struct IslandGeometry: Equatable, Sendable {
@@ -48,12 +77,53 @@ public struct IslandGeometry: Equatable, Sendable {
     /// 메뉴바 높이 (메뉴바 자동 숨김이면 0).
     public var menuBarHeight: CGFloat
     public var placement: IslandPlacement
+    /// 화면에 그릴 때의 배율 (`contentScale`). 아일랜드는 배율 1 기준(`layout`)으로 그린 뒤 이만큼 줄여 그린다.
+    /// 이 값의 `size`·`frame` 은 줄인 뒤의 실제 화면 크기, `layout` 의 값은 그리기 기준 크기.
+    public var scale: CGFloat
 
-    public init(screenFrame: CGRect, notch: CGSize?, menuBarHeight: CGFloat, placement: IslandPlacement) {
+    public init(screenFrame: CGRect, notch: CGSize?, menuBarHeight: CGFloat, placement: IslandPlacement, scale: CGFloat = 1) {
         self.screenFrame = screenFrame
         self.notch = notch
         self.menuBarHeight = menuBarHeight
         self.placement = placement
+        self.scale = scale > 0 ? scale : 1
+    }
+
+    // MARK: 화면별 배율
+
+    /// 배율을 정할 때 기준으로 삼는 내장 노치 화면: 노치(= 메뉴바) 높이와 화면 크기(pt).
+    public static let referenceTopBand: CGFloat = 32
+    public static let referenceScreen = CGSize(width: 1512, height: 982)
+    /// 배율 범위 (너무 작아 글자를 못 읽지 않게 최소값을 둔다).
+    public static let scaleRange: ClosedRange<CGFloat> = 0.7...1
+
+    /// 화면별 아일랜드 배율.
+    /// - 노치 화면·내장 화면: 1 (지금 모습 그대로).
+    /// - 외부 모니터 자동: 메뉴바 높이 ÷ 노치 높이(32) 에, 화면 넓이(pt²) 비의 0.15 제곱을 곱한다.
+    ///   메뉴바가 얇은 화면에선 노치 모양이 메뉴바에 맞게 작아지고, 넓은 화면에선 조금 덜 줄어든다. 0.7~1 로 자른다.
+    ///   예) 메뉴바 24 일 때 1920×1080 → 약 0.79, 2560×1440 → 약 0.86, 1280×720 → 0.7.
+    /// - Parameter menuBarHeight: 0 이면(자동 숨김 등) 기본 메뉴바 높이 24 로 본다.
+    public static func contentScale(screenSize: CGSize, menuBarHeight: CGFloat, hasNotch: Bool, isBuiltin: Bool,
+                                    preference: IslandExternalSize) -> CGFloat {
+        if hasNotch || isBuiltin { return 1 }
+        if let fixed = preference.fixedScale { return fixed }
+        let band = (menuBarHeight > 0 ? menuBarHeight : 24) / referenceTopBand
+        let area = max(screenSize.width, 1) * max(screenSize.height, 1)
+        let size = pow(area / (referenceScreen.width * referenceScreen.height), 0.15)
+        return (clamp(band * size, scaleRange) * 100).rounded() / 100
+    }
+
+    /// 배율 1 기준으로 그릴 때 쓰는 값 (화면 크기·메뉴바·노치를 배율로 나눈 것). 뷰는 이 값으로 그린다.
+    public var layout: IslandGeometry {
+        guard scale != 1 else { return self }
+        return IslandGeometry(screenFrame: CGRect(x: screenFrame.minX, y: screenFrame.minY,
+                                                  width: screenFrame.width / scale, height: screenFrame.height / scale),
+                              notch: notch.map { CGSize(width: $0.width / scale, height: $0.height / scale) },
+                              menuBarHeight: menuBarHeight / scale, placement: placement)
+    }
+
+    private func scaled(_ size: CGSize) -> CGSize {
+        CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
     }
 
     /// 화면 맨 위에 붙는 모양인지 (노치 화면, 또는 메뉴바 위 배치). 위쪽 모서리를 각지게 그린다.
@@ -82,6 +152,7 @@ public struct IslandGeometry: Equatable, Sendable {
     /// 알림 날개는 좌우 내용 폭대로, 상시 표시(접힌 채 활동 있음)는 왼쪽 날개만 있어 왼쪽으로 치우친다.
     public func horizontalOffset(for mode: Mode) -> CGFloat {
         guard attachedToTop else { return 0 }
+        if scale != 1 { return layout.horizontalOffset(for: mode) * scale }
         switch mode {
         case .notification(let l, let r):
             return (Self.clamp(r, Self.rightWingRange) - Self.clamp(l, Self.leftWingRange)) / 2
@@ -102,11 +173,12 @@ public struct IslandGeometry: Equatable, Sendable {
     public func interactiveFrame(for mode: Mode, placement: IslandButtonPlacement) -> CGRect {
         let frame = frame(for: mode)
         guard mode == .expanded else { return frame }
+        let band = Self.ringBand * scale
         switch placement {
-        case .bottom: return CGRect(x: frame.minX, y: frame.minY - Self.ringBand, width: frame.width, height: frame.height + Self.ringBand)
+        case .bottom: return CGRect(x: frame.minX, y: frame.minY - band, width: frame.width, height: frame.height + band)
         // 양옆 버튼 줄은 윗줄 높이의 절반만큼 아래로 내려 놓여, 버튼이 많으면 맨 아래 버튼이 패널 아래로 조금 나온다.
-        case .sides: return CGRect(x: frame.minX - Self.ringBand, y: frame.minY - Self.ringBand / 2,
-                                   width: frame.width + Self.ringBand * 2, height: frame.height + Self.ringBand / 2)
+        case .sides: return CGRect(x: frame.minX - band, y: frame.minY - band / 2,
+                                   width: frame.width + band * 2, height: frame.height + band / 2)
         }
     }
 
@@ -118,6 +190,7 @@ public struct IslandGeometry: Equatable, Sendable {
 
     /// 알림 카드 폭: 화면 폭의 30% 를 380~520pt 로 자르고, 노치 양옆에 140pt 씩은 남기며, 좁은 화면에서는 화면 안에 들어가게.
     public var noticeCardWidth: CGFloat {
+        if scale != 1 { return (layout.noticeCardWidth * scale).rounded() }
         let base = Self.clamp((screenFrame.width * Self.noticeCardScreenFraction).rounded(), Self.noticeCardWidthRange)
         let aroundNotch = attachedToTop ? (notch?.width ?? Self.virtualNotchWidth) + 280 : 0
         return min(max(base, aroundNotch), screenFrame.width - Self.noticeCardScreenMargin * 2).rounded()
@@ -145,12 +218,15 @@ public struct IslandGeometry: Equatable, Sendable {
 
     /// 접힌 상태의 높이: 노치 화면은 노치 높이, 메뉴바 겹침은 메뉴바 높이.
     public var collapsedHeight: CGFloat {
+        if scale != 1 { return (layout.collapsedHeight * scale).rounded() }
         if let notch { return notch.height }
         if placement == .overMenuBar { return menuBarHeight > 0 ? menuBarHeight : 24 }
         return 28
     }
 
+    /// 화면에 실제로 차지하는 크기 (배율 적용). 모드의 날개 폭·카드 높이는 배율 1 기준 값이다.
     public func size(for mode: Mode) -> CGSize {
+        if scale != 1 { return scaled(layout.size(for: mode)) }
         switch mode {
         case .collapsed(let hasActivity):
             if attachedToTop {
@@ -177,7 +253,7 @@ public struct IslandGeometry: Equatable, Sendable {
     /// 아일랜드 위쪽 가장자리의 y.
     public var topY: CGFloat {
         if attachedToTop { return screenFrame.maxY }
-        return screenFrame.maxY - menuBarHeight - Self.gap
+        return screenFrame.maxY - menuBarHeight - Self.gap * scale
     }
 
     public func frame(for mode: Mode) -> CGRect {

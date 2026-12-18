@@ -53,7 +53,10 @@ final class IslandViewModel: ObservableObject {
         self.layout = layout ?? .shared
     }
 
-    var size: CGSize { geometry.size(for: mode) }
+    /// 그리기 기준(배율 1) 화면 값. 뷰는 이 값으로 그리고, 외부 모니터에서는 `geometry.scale` 만큼 줄여 보인다.
+    var layoutGeometry: IslandGeometry { geometry.layout }
+    /// 그리기 기준 크기 (배율 적용 전).
+    var size: CGSize { layoutGeometry.size(for: mode) }
     var music: NowPlayingInfo? { showMusic ? nowPlaying.info : nil }
     /// 접힌 상태에서 보관함 개수 배지를 보일지.
     var shelfCount: Int { shelfEnabled ? shelf.items.count : 0 }
@@ -161,14 +164,18 @@ struct IslandView: View {
         .clipShape(shape)
         // 알림 카드: 그 사이 더 온 알림은 카드 아래로 살짝 비치는 뒷장으로.
         .background(alignment: .bottom) { if isCard { stackPeek(width: size.width) } }
-        .shadow(color: .black.opacity(isCard ? 0.32 : (model.geometry.attachedToTop ? 0 : 0.3)),
+        .shadow(color: .black.opacity(isCard ? 0.32 : (model.layoutGeometry.attachedToTop ? 0 : 0.3)),
                 radius: isCard ? 18 : 6, y: isCard ? 8 : 2)
         .contentShape(shape)
         .onTapGesture { model.onTap?() }
         // 펼친 패널 바깥 둘레에 떠 있는 화면 버튼 (패널과 살짝 떨어진 별도 원).
         .overlay { if model.mode == .expanded { IslandTabRing(model: model, inbox: inbox) } }
         // 비대칭 날개: 노치(화면 가운데)는 그대로 두고 모양만 옆으로 민다.
-        .offset(x: model.geometry.horizontalOffset(for: model.mode))
+        .offset(x: model.layoutGeometry.horizontalOffset(for: model.mode))
+        // 외부 모니터: 배율 1 기준으로 그린 모양·글자·아이콘을 화면에 맞게 통째로 줄인다 (위 가운데 기준).
+        // 바깥 틀은 줄인 크기로 잡아 창이 그리기 기준 크기만큼 커지지 않게 한다.
+        .scaleEffect(model.geometry.scale, anchor: .top)
+        .frame(width: size.width * model.geometry.scale, height: size.height * model.geometry.scale, alignment: .top)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         // 동작 줄이기: 튀는 스프링 대신 짧은 페이드에 가깝게.
         .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.4, dampingFraction: 0.8), value: model.mode)
@@ -215,7 +222,7 @@ struct IslandView: View {
 
     private var shape: AnyShape {
         let size = model.size
-        if model.geometry.attachedToTop {
+        if model.layoutGeometry.attachedToTop {
             let r = min(size.height / 2, model.mode == .expanded || model.mode.isCard ? 24 : 10)
             return AnyShape(NotchShape(flare: IslandGeometry.topFlare, bottomRadius: r))
         }
@@ -236,7 +243,7 @@ struct IslandView: View {
 
     @ViewBuilder
     private var collapsed: some View {
-        if model.geometry.attachedToTop {
+        if model.layoutGeometry.attachedToTop {
             // 노치 모양: 가운데는 비워 두고(실제 노치 자리), 보관 중·안 읽은 알림이 있을 때만 왼쪽 날개에
             // 종(안 읽은 알림) 또는 보관함 아이콘과 그 개수. 재생 중이라는 것만으로는 아무것도 보이지 않는다.
             // 오른쪽은 노치 폭을 넘지 않는다 (노치 바로 오른쪽 메뉴바 아이콘을 가리지 않게, 노치 안쪽은 카메라 자리라 비워 둠).
@@ -290,8 +297,8 @@ struct IslandView: View {
     private var noticeCard: some View {
         if let event = model.event {
             IslandNoticeCard(event: event,
-                             layout: IslandNoticeLayout(event: event, geometry: model.geometry, scale: model.textScale),
-                             geometry: model.geometry, stacked: model.noticeStack, hovering: model.isNoticeHovered,
+                             layout: IslandNoticeLayout(event: event, geometry: model.layoutGeometry, scale: model.textScale),
+                             geometry: model.layoutGeometry, stacked: model.noticeStack, hovering: model.isNoticeHovered,
                              onClose: model.onDismissNotice)
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
         }
@@ -304,7 +311,7 @@ struct IslandView: View {
     @ViewBuilder
     private var notification: some View {
         if let event = model.event, case .notification(let l, let r) = model.mode {
-            let h = model.geometry.collapsedHeight
+            let h = model.layoutGeometry.collapsedHeight
             let parts = IslandNotice.parts(for: event)
             let leftWidth = IslandGeometry.clamp(l, IslandGeometry.leftWingRange)
             let rightWidth = IslandGeometry.clamp(r, IslandGeometry.rightWingRange)
@@ -315,7 +322,7 @@ struct IslandView: View {
                 }
             }
             let right = rightContent(parts)
-            if model.geometry.attachedToTop {
+            if model.layoutGeometry.attachedToTop {
                 HStack(spacing: 0) {
                     left
                         .padding(.leading, IslandGeometry.topFlare + 8)
@@ -402,7 +409,7 @@ struct IslandView: View {
     // MARK: 펼침 (노치를 감싸는 넓은 윗줄 + 얕은 본문)
 
     private var expanded: some View {
-        let g = model.geometry
+        let g = model.layoutGeometry
         return VStack(spacing: 0) {
             topStrip
                 .frame(height: g.collapsedHeight)
@@ -428,7 +435,7 @@ struct IslandView: View {
 
     /// 노치 높이의 윗줄: 왼쪽 날개에 탭, 오른쪽 날개에 상태(잠자기 방지 남은 시간·재생 파형·알림 수).
     private var topStrip: some View {
-        let g = model.geometry
+        let g = model.layoutGeometry
         let gap = g.attachedToTop ? (g.notch?.width ?? IslandGeometry.virtualNotchWidth) : 0
         return HStack(spacing: 0) {
             HStack(spacing: 6) {

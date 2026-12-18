@@ -11,6 +11,8 @@ public final class IslandSettings: ObservableObject {
         public var placement: IslandPlacement = .overMenuBar
         /// 노치 화면이 하나도 없을 때(뚜껑 닫고 외장만 쓸 때) 이벤트만 주 모니터 상단에 잠깐 표시.
         public var eventsOnMainScreenWithoutNotch = false
+        /// 외부 모니터(노치 없는 화면)에서 아일랜드 크기. 기본: 화면에 맞춰 자동.
+        public var externalSize: IslandExternalSize = .auto
         /// 저장 형식 버전. 현재 버전보다 낮은 저장값은 기본값으로 초기화한다.
         /// v2: 노치 없는 화면 기본 위치 '메뉴바 아래' → '노치처럼 맨 위'
         /// v3: 기본 표시 화면을 '모든 화면' → '노치 화면만'
@@ -71,6 +73,7 @@ public final class IslandSettings: ObservableObject {
             screenOverrides = try c.decodeIfPresent([String: Bool].self, forKey: .screenOverrides) ?? d.screenOverrides
             placement = try c.decodeIfPresent(IslandPlacement.self, forKey: .placement) ?? d.placement
             eventsOnMainScreenWithoutNotch = try c.decodeIfPresent(Bool.self, forKey: .eventsOnMainScreenWithoutNotch) ?? d.eventsOnMainScreenWithoutNotch
+            externalSize = (try? c.decodeIfPresent(IslandExternalSize.self, forKey: .externalSize)) ?? d.externalSize
             layoutVersion = try c.decodeIfPresent(Int.self, forKey: .layoutVersion) ?? 0
             hideInFullscreen = try c.decodeIfPresent(Bool.self, forKey: .hideInFullscreen) ?? d.hideInFullscreen
             expandOnHover = try c.decodeIfPresent(Bool.self, forKey: .expandOnHover) ?? d.expandOnHover

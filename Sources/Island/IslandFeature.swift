@@ -300,6 +300,13 @@ struct IslandSettingsView: View {
                     Picker("노치 없는 화면에서 위치", selection: $settings.values.placement) {
                         ForEach(IslandPlacement.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
+                    Picker(selection: $settings.values.externalSize) {
+                        ForEach(IslandExternalSize.allCases, id: \.self) { Text($0.title).tag($0) }
+                    } label: {
+                        Text("외부 모니터 크기")
+                        Text("노치 없는 외부 모니터에서 아일랜드·알림·펼친 화면의 크기입니다. 자동은 화면 크기와 메뉴바 높이에 맞춰 줄이고, 크게는 맥북 노치 화면과 같은 크기입니다.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     Toggle("전체화면 앱에서는 숨기기", isOn: $settings.values.hideInFullscreen)
                     Toggle("마우스를 올리면 펼치기 (끄면 클릭으로만)", isOn: $settings.values.expandOnHover)
                 }

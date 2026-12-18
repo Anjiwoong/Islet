@@ -28,12 +28,12 @@ struct IslandTabRing: View {
                     ForEach(split.left, id: \.self) { button($0, tooltipEdge: .leading) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .offset(x: -(s + gap), y: model.geometry.collapsedHeight / 2)
+                .offset(x: -(s + gap), y: model.layoutGeometry.collapsedHeight / 2)
                 VStack(spacing: IslandGeometry.ringSpacing) {
                     ForEach(split.right, id: \.self) { button($0, tooltipEdge: .trailing) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                .offset(x: s + gap, y: model.geometry.collapsedHeight / 2)
+                .offset(x: s + gap, y: model.layoutGeometry.collapsedHeight / 2)
             }
         }
         .animation(.easeInOut(duration: 0.15), value: model.visibleTab)

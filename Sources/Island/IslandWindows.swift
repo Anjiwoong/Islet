@@ -19,6 +19,12 @@ struct IslandScreen {
 
     var menuBarHeight: CGFloat { max(0, screen.frame.maxY - screen.visibleFrame.maxY) }
 
+    /// 맥 내장 화면인지 (내장 화면은 노치가 없어도 크기를 줄이지 않는다).
+    var isBuiltin: Bool {
+        guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return false }
+        return CGDisplayIsBuiltin(CGDirectDisplayID(number.uint32Value)) != 0
+    }
+
     static func all() -> [IslandScreen] {
         NSScreen.screens.compactMap { screen in
             guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
@@ -28,12 +34,16 @@ struct IslandScreen {
         }
     }
 
-    func geometry(placement: IslandPlacement) -> IslandGeometry {
+    /// - Parameter externalSize: 외부 모니터 크기 설정 (노치·내장 화면에는 쓰지 않는다).
+    func geometry(placement: IslandPlacement, externalSize: IslandExternalSize = .auto) -> IslandGeometry {
         // "디스플레이마다 별도 Spaces" 를 끄면 주 화면에만 메뉴바가 있어 다른 화면은 높이가 0 으로 나온다.
         // 그때는 상태 막대 높이를 쓴다. (NSApp.mainMenu?.menuBarHeight 는 단축키용 숨은 메인 메뉴가 생기면서 값이
         // 달라지므로 쓰지 않는다 — 메인 메뉴가 없던 때 실제로 쓰이던 값이 이것이다.)
         let height = menuBarHeight > 0 ? menuBarHeight : NSStatusBar.system.thickness
-        return IslandGeometry(screenFrame: screen.frame, notch: notchSize, menuBarHeight: height, placement: placement)
+        let notch = notchSize
+        let scale = IslandGeometry.contentScale(screenSize: screen.frame.size, menuBarHeight: height, hasNotch: notch != nil,
+                                                isBuiltin: isBuiltin, preference: externalSize)
+        return IslandGeometry(screenFrame: screen.frame, notch: notch, menuBarHeight: height, placement: placement, scale: scale)
     }
 
     /// 이 화면에서 전체화면 앱이 앞에 있는지 (화면 전체 크기, 또는 노치 화면에서 노치 띠 아래 전체를 덮는 일반 레벨 창).
@@ -130,10 +140,10 @@ final class IslandWindowController {
     /// 펼친 뒤 커서가 한 번이라도 안에 들어왔는지 (`IslandHover.wasInside`). 들어왔다 나가야 저절로 접힌다.
     var cursorWasInside = false
 
-    init(screen: IslandScreen, placement: IslandPlacement, nowPlaying: NowPlayingCenter, inbox: NotificationInbox, shelf: ShelfStore,
+    init(screen: IslandScreen, geometry: IslandGeometry, nowPlaying: NowPlayingCenter, inbox: NotificationInbox, shelf: ShelfStore,
          screenshots: ScreenshotStore, downloads: DownloadsStore) {
         screenID = screen.id
-        model = IslandViewModel(geometry: screen.geometry(placement: placement), nowPlaying: nowPlaying, shelf: shelf)
+        model = IslandViewModel(geometry: geometry, nowPlaying: nowPlaying, shelf: shelf)
         model.inbox = inbox
         model.screenshots = screenshots
         model.downloads = downloads
@@ -206,12 +216,13 @@ final class IslandWindowController {
         let expanded = g.frame(for: .expanded)
         let notification = g.frame(for: .notification(left: IslandGeometry.leftWingRange.upperBound, right: IslandGeometry.rightWingRange.upperBound))
         // 펼친 패널 둘레의 화면 버튼과 그 이름표가 들어갈 자리까지 (아래·양옆).
-        let ring = IslandGeometry.ringBand + 26
+        let ring = (IslandGeometry.ringBand + 26) * g.scale
         let expandedWithRing = CGRect(x: expanded.minX - ring, y: expanded.minY - ring, width: expanded.width + ring * 2, height: expanded.height + ring)
         // 가장 큰 알림 카드(큰 글자 · 본문 3줄 · 뒷장)와 그 그림자까지.
-        let card = g.frame(for: .card(height: IslandNoticeLayout(geometry: g, title: "가", body: String(repeating: "가나다라 ", count: 80),
+        let card = g.frame(for: .card(height: IslandNoticeLayout(geometry: g.layout, title: "가", body: String(repeating: "가나다라 ", count: 80),
                                                                     hasThumbnail: true, scale: 1.6).height))
-        let cardShadow = CGRect(x: card.minX - 28, y: card.minY - 40, width: card.width + 56, height: card.height + 40)
+        let shadow = 28 * g.scale, shadowBelow = 40 * g.scale
+        let cardShadow = CGRect(x: card.minX - shadow, y: card.minY - shadowBelow, width: card.width + shadow * 2, height: card.height + shadowBelow)
         var frame = expandedWithRing.union(notification).union(cardShadow).insetBy(dx: -8, dy: -8)
         // 내용은 창 가운데를 기준으로 그리므로(비대칭 날개는 offset), 창을 화면 가운데 기준 좌우 대칭으로 넓힌다.
         let half = max(g.screenFrame.midX - frame.minX, frame.maxX - g.screenFrame.midX)
@@ -309,7 +320,7 @@ final class IslandWindowController {
         model.event = event
         model.noticeStack = IslandNotice.usesCard(event) ? stacked : 0
         if !IslandNotice.usesCard(event) { model.isNoticeHovered = false }
-        model.mode = IslandNotice.mode(for: event, geometry: model.geometry, textScale: model.textScale)
+        model.mode = IslandNotice.mode(for: event, geometry: model.layoutGeometry, textScale: model.textScale)
         applyVisibility()
     }
 
@@ -598,11 +609,11 @@ final class IslandManager {
             hoverWork.removeValue(forKey: id)?.cancel()
         }
         for screen in screens {
-            let geometry = screen.geometry(placement: settings.values.placement)
+            let geometry = screen.geometry(placement: settings.values.placement, externalSize: settings.values.externalSize)
             if let controller = controllers[screen.id] {
                 controller.update(geometry: geometry)
             } else {
-                let controller = IslandWindowController(screen: screen, placement: settings.values.placement, nowPlaying: nowPlaying, inbox: inbox, shelf: shelf,
+                let controller = IslandWindowController(screen: screen, geometry: geometry, nowPlaying: nowPlaying, inbox: inbox, shelf: shelf,
                                                         screenshots: screenshots, downloads: downloads)
                 controller.onOpenApp = { [weak self] bid in self?.openApp(bid) }
                 controller.onDismissNotice = { [weak self] in self?.endNotifications() }
