@@ -19,24 +19,46 @@ public final class FolderWatcher {
     private var source: DispatchSourceFileSystemObject?
     private var known = FolderSnapshot()
     private var pending: DispatchWorkItem?
+    private var generation = UUID()
+    private var initializing = false
+    private var scanGeneration = UUID()
 
     public init(debounce: TimeInterval, label: String) {
         self.debounce = debounce
         self.label = label
     }
 
-    public var isWatching: Bool { source != nil }
+    public var isWatching: Bool { source != nil || initializing }
 
-    /// 이 폴더를 지켜본다 (이미 같은 폴더를 보고 있으면 그대로). 열 수 없으면 false.
+    /// 폴더 감시를 예약한다. 접근 결과는 onStateChange로 알린다.
+    /// 느린 파일 공급자·권한 응답이 앱의 UI와 디스플레이 복원 타이머를 막지 않게 IO는 백그라운드에서 한다.
     @discardableResult
     public func watch(_ url: URL) -> Bool {
-        if url == folder, source != nil { return true }
+        if url == folder, isWatching { return true }
         stop()
         folder = url
-        guard let names = Self.contents(of: url) else { return fail(url) }
+        initializing = true
+        let token = generation
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let names = Self.contents(of: url)
+            let fd = names == nil ? -1 : Darwin.open(url.path, O_EVTONLY)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, self.generation == token else {
+                        if fd >= 0 { Darwin.close(fd) }
+                        return
+                    }
+                    self.initializing = false
+                    guard let names, fd >= 0 else { _ = self.fail(url); return }
+                    self.installSource(url, names: names, fd: fd)
+                }
+            }
+        }
+        return true
+    }
+
+    private func installSource(_ url: URL, names: [String], fd: Int32) {
         known = FolderSnapshot(names: names)
-        let fd = Darwin.open(url.path, O_EVTONLY)
-        guard fd >= 0 else { return fail(url) }
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .link], queue: .main)
         source.setEventHandler { [weak self] in
             MainActor.assumeIsolated { self?.scheduleScan() }
@@ -46,10 +68,12 @@ public final class FolderWatcher {
         self.source = source
         setAccessible(true)
         IsletLog.screenshots.info("\(self.label, privacy: .public) 감시 시작: \(url.path, privacy: .private)")
-        return true
     }
 
     public func stop() {
+        generation = UUID()
+        scanGeneration = UUID()
+        initializing = false
         pending?.cancel(); pending = nil
         source?.cancel(); source = nil
         folder = nil
@@ -80,9 +104,19 @@ public final class FolderWatcher {
     }
 
     private func scan() {
-        guard let folder, let names = Self.contents(of: folder) else { return }
-        let fresh = known.update(names: names)
-        if !fresh.isEmpty { onNewNames?(fresh) }
+        guard let folder else { return }
+        scanGeneration = UUID()
+        let token = scanGeneration
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let names = Self.contents(of: folder)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, self.scanGeneration == token, let names else { return }
+                    let fresh = self.known.update(names: names)
+                    if !fresh.isEmpty { self.onNewNames?(fresh) }
+                }
+            }
+        }
     }
 
     /// 폴더 안 이름들. 읽을 수 없으면 nil.

@@ -90,6 +90,7 @@ public final class DisplayController: ObservableObject {
     public var onPendingChange: ((PendingModeChange?) -> Void)?
 
     let backend: DisplayBackend
+    public let custom = CustomHiDPIController()
     let confirmTimeout: TimeInterval
     private let now: () -> Date
     private var revertTimer: Timer?
@@ -131,6 +132,7 @@ public final class DisplayController: ObservableObject {
     }
 
     public func reload() {
+        custom.checkConnection()
         let list = backend.activeDisplays().map { d -> DisplayInfo in
             let current = backend.currentMode(for: d.id)
             return DisplayInfo(id: d.id, name: d.name, isBuiltin: d.isBuiltin, isMain: d.isMain,
@@ -165,6 +167,10 @@ public final class DisplayController: ObservableObject {
     /// 모드를 바꾸고 확인을 기다린다. 다른 변경을 확인 중이면 그것부터 유지로 정한다.
     @discardableResult
     public func apply(_ mode: DisplayMode, to displayID: CGDirectDisplayID) -> Bool {
+        guard custom.activeDisplay == nil else {
+            lastError = "커스텀 HiDPI를 먼저 원래대로 돌려놓으세요."
+            return false
+        }
         if pending != nil { keep() }
         guard let display = display(displayID), let previous = display.current else {
             lastError = "디스플레이를 찾지 못했습니다."

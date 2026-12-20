@@ -14,6 +14,7 @@ public final class DisplayFeature: IsletFeature {
     public let controller: DisplayController
     private lazy var confirmation = DisplayConfirmationWindow(controller: controller)
     private var summary: AnyCancellable?
+    private var sleepObserver: NSObjectProtocol?
 
     public init(controller: DisplayController? = nil) {
         self.controller = controller ?? DisplayController()
@@ -26,6 +27,17 @@ public final class DisplayFeature: IsletFeature {
             if let change { self.confirmation.show(change) } else { self.confirmation.close() }
         }
         controller.startObserving()
+        controller.custom.onPendingChange = { [weak self] change in
+            guard let self else { return }
+            if let change {
+                self.confirmation.show(change, keep: { [weak self] in self?.controller.custom.keep() },
+                                       revert: { [weak self] in self?.controller.custom.restore() })
+            } else { self.confirmation.close() }
+        }
+        sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.controller.custom.restore(clearSaved: false) }
+        }
+        controller.custom.resumeOnce(displays: controller.displays)
         summary = controller.$displays.sink { [weak self] _ in
             // @Published 는 바뀌기 직전에 알리므로 다음 차례에 읽는다.
             DispatchQueue.main.async {
@@ -37,7 +49,10 @@ public final class DisplayFeature: IsletFeature {
     public func stop() {
         // 확인을 기다리는 중에 종료하면 원래 모드로 돌려 놓는다.
         controller.revert()
+        controller.custom.restore(clearSaved: false)
         controller.stopObserving()
+        if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
+        sleepObserver = nil
         summary = nil
     }
 
@@ -55,6 +70,8 @@ struct DisplaySettingsView: View {
 
     var body: some View {
         Form {
+            CustomHiDPISettingsView(custom: controller.custom, displays: controller.displays,
+                                    ordinaryPending: controller.pending != nil)
             if controller.displays.isEmpty {
                 Section {
                     Text("연결된 디스플레이를 찾지 못했습니다.").foregroundStyle(.secondary)
@@ -72,7 +89,7 @@ struct DisplaySettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Text("주사율을 고르면 지금 해상도에서 그 주사율로 바꿉니다. 지금 해상도에서 쓸 수 없는 주사율은 '다른 해상도' 로 표시되고, 고르면 그 주사율을 쓸 수 있는 해상도 목록이 나옵니다.")
                     .font(.caption).foregroundStyle(.secondary)
-                Text("HiDPI 는 픽셀을 두 배로 써서 글자를 또렷하게 그리는 모드입니다. 디스플레이를 연결하거나 빼면 목록이 바로 바뀝니다.")
+                Text("2× HiDPI 는 가로·세로 각각 두 배, 총 네 배의 픽셀로 그립니다. 커스텀 모드는 직접 지원 여부를 확인하고, 없으면 가상 화면을 외장 화면에 축소 미러링합니다.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -427,11 +444,11 @@ final class DisplayConfirmationWindow {
         self.controller = controller
     }
 
-    func show(_ change: PendingModeChange) {
+    func show(_ change: PendingModeChange, keep: (() -> Void)? = nil, revert: (() -> Void)? = nil) {
         close()
         let view = DisplayConfirmationView(change: change,
-                                           keep: { [weak controller] in controller?.keep() },
-                                           revert: { [weak controller] in controller?.revert() })
+                                           keep: keep ?? { [weak controller] in controller?.keep() },
+                                           revert: revert ?? { [weak controller] in controller?.revert() })
         let hosting = NSHostingView(rootView: view)
         let size = hosting.fittingSize
         let panel = KeyPanel(contentRect: NSRect(origin: .zero, size: size),

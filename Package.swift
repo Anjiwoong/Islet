@@ -16,8 +16,9 @@ let package = Package(
     ],
     targets: [
         .target(name: "IsletCore"),
+        .target(name: "VirtualDisplayBridge", cSettings: [.unsafeFlags(["-fobjc-arc"])], linkerSettings: [.linkedFramework("CoreGraphics"), .linkedFramework("Foundation")]),
     ] + featureModules.map { name in
-        .target(name: name, dependencies: ["IsletCore"])
+        .target(name: name, dependencies: name == "Display" ? ["IsletCore", "VirtualDisplayBridge"] : ["IsletCore"])
     } + [
         .executableTarget(
             name: "Islet",
