@@ -5,6 +5,43 @@ import CoreGraphics
 /// 모든 좌표는 Accessibility API 와 같은 "전역 좌상단 원점, y 아래로 증가" 좌표계다.
 /// NSScreen(좌하단 원점)에서 변환할 때는 `axRect(fromCocoa:primaryScreenHeight:)` 를 쓴다.
 public enum WindowLayout {
+    public enum HorizontalDirection { case left, right }
+
+    /// Full display bounds determine physical direction, independently of menu bars,
+    /// docks, backing pixels and screen enumeration order. Vertical stacks are not horizontal neighbors.
+    public static func adjacentScreenIndex(from index: Int, direction: HorizontalDirection, screens: [CGRect]) -> Int? {
+        guard screens.indices.contains(index) else { return nil }
+        let source = screens[index]
+        let candidates = screens.indices.filter { other in
+            guard other != index, screens[other] != source else { return false }
+            return direction == .right ? screens[other].minX >= source.maxX - 1
+                : screens[other].maxX <= source.minX + 1
+        }
+        func rank(_ index: Int) -> (Int, CGFloat, CGFloat, CGFloat, Int) {
+            let other = screens[index]
+            let overlap = min(source.maxY, other.maxY) - max(source.minY, other.minY)
+            let horizontal = direction == .right ? other.minX - source.maxX : source.minX - other.maxX
+            return (overlap > 0 ? 0 : 1, max(0, horizontal), max(0, -overlap), abs(source.midY - other.midY), index)
+        }
+        return candidates.min { rank($0) < rank($1) }
+    }
+
+    /// The first shortcut snaps locally. A separate press on an already snapped half
+    /// moves to that same half of the directional neighbor, without wrapping.
+    public static func halfShortcutFrame(for action: WindowAction, window: CGRect,
+                                         visibleFrames: [CGRect], fullFrames: [CGRect], tolerance: CGFloat = 2) -> CGRect? {
+        guard action == .leftHalf || action == .rightHalf, visibleFrames.count == fullFrames.count,
+              let index = screenIndex(for: window, screens: fullFrames) else { return nil }
+        let local = frame(for: action, window: window, screen: visibleFrames[index])
+        let snapped = abs(window.minX - local.minX) <= tolerance && abs(window.minY - local.minY) <= tolerance &&
+            abs(window.width - local.width) <= tolerance && abs(window.height - local.height) <= tolerance
+        guard snapped else { return local }
+        guard let other = adjacentScreenIndex(from: index, direction: action == .rightHalf ? .right : .left, screens: fullFrames) else {
+            return window
+        }
+        return frame(for: action, window: window, screen: visibleFrames[other])
+    }
+
     /// 같은 화면 안에서의 목표 프레임. center 는 크기 유지, 비율 영역이 없는 동작(restore·디스플레이)은 현재 프레임.
     public static func frame(for action: WindowAction, window: CGRect, screen visible: CGRect) -> CGRect {
         if action == .center { return centered(window.size, in: visible) }

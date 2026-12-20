@@ -20,6 +20,7 @@ public final class HotKeyCenter {
         /// 이 단축키를 쓰는 기능 이름 (겹칠 때 알려 주기용).
         let owner: String?
         let handler: () -> Void
+        let allowsRepeat: Bool
         var ref: EventHotKeyRef?
     }
 
@@ -27,6 +28,7 @@ public final class HotKeyCenter {
     private var entries: [Token: Entry] = [:]
     private var nextID: Token = 1
     private var eventHandler: EventHandlerRef?
+    private var pressGate = HotKeyPressGate()
     /// true 이면 등록된 단축키를 모두 잠시 해제한다 (단축키 녹화 중 사용).
     public private(set) var isPaused = false
 
@@ -34,11 +36,11 @@ public final class HotKeyCenter {
 
     /// 단축키 등록. 반환된 토큰으로 해제한다.
     @discardableResult
-    public func register(_ combo: KeyCombo, owner: String? = nil, handler: @escaping () -> Void) -> Result<Token, RegistrationError> {
+    public func register(_ combo: KeyCombo, owner: String? = nil, allowsRepeat: Bool = true, handler: @escaping () -> Void) -> Result<Token, RegistrationError> {
         installEventHandlerIfNeeded()
         let id = nextID
         nextID += 1
-        var entry = Entry(combo: combo, owner: owner, handler: handler, ref: nil)
+        var entry = Entry(combo: combo, owner: owner, handler: handler, allowsRepeat: allowsRepeat, ref: nil)
         if !isPaused {
             switch registerCarbon(combo, id: id) {
             case .success(let ref): entry.ref = ref
@@ -50,6 +52,7 @@ public final class HotKeyCenter {
     }
 
     public func unregister(_ token: Token) {
+        pressGate.release(token)
         guard let entry = entries.removeValue(forKey: token) else { return }
         if let ref = entry.ref { UnregisterEventHotKey(ref) }
     }
@@ -67,6 +70,7 @@ public final class HotKeyCenter {
     public func setPaused(_ paused: Bool) {
         guard paused != isPaused else { return }
         isPaused = paused
+        pressGate = HotKeyPressGate()
         for (id, var entry) in entries {
             if paused {
                 if let ref = entry.ref { UnregisterEventHotKey(ref) }
@@ -92,7 +96,8 @@ public final class HotKeyCenter {
 
     private func installEventHandlerIfNeeded() {
         guard eventHandler == nil else { return }
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        var specs = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+                     EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))]
         InstallEventHandler(GetEventDispatcherTarget(), { _, event, _ -> OSStatus in
             guard let event else { return OSStatus(eventNotHandledErr) }
             var hotKeyID = EventHotKeyID()
@@ -105,9 +110,24 @@ public final class HotKeyCenter {
             let id = hotKeyID.id
             // Carbon 이벤트는 메인 스레드에서 전달된다.
             MainActor.assumeIsolated {
-                HotKeyCenter.shared.entries[id]?.handler()
+                let center = HotKeyCenter.shared
+                let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)
+                if center.pressGate.shouldDeliver(id, pressed: pressed, allowsRepeat: center.entries[id]?.allowsRepeat ?? true) {
+                    center.entries[id]?.handler()
+                }
             }
             return noErr
-        }, 1, &spec, nil, &eventHandler)
+        }, specs.count, &specs, nil, &eventHandler)
     }
+}
+
+/// Distinguishes physical presses from Carbon hot-key repeats without timing heuristics.
+struct HotKeyPressGate {
+    private var held: Set<UInt32> = []
+    mutating func shouldDeliver(_ id: UInt32, pressed: Bool, allowsRepeat: Bool) -> Bool {
+        guard pressed else { release(id); return false }
+        let first = held.insert(id).inserted
+        return first || allowsRepeat
+    }
+    mutating func release(_ id: UInt32) { held.remove(id) }
 }

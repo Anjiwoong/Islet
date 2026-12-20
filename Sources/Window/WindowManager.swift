@@ -8,7 +8,7 @@ enum WindowManager {
     private static var restoreMemory = RestoreMemory()
 
     /// 맨 앞 앱의 포커스 창에 동작 적용 (단축키·메뉴).
-    static func perform(_ action: WindowAction) {
+    static func perform(_ action: WindowAction, repeatHalfToAdjacent: Bool = false) {
         // 권한은 매번 실시간 확인(AXIsProcessTrusted). 없으면 시스템 안내는 처음 한 번만, 그 뒤로는 비프음만
         // (설정 창 '윈도우 정렬' 탭에 권한 배너가 있다).
         guard PermissionPromptThrottle.shared.ensure(.accessibility) else {
@@ -20,11 +20,11 @@ enum WindowManager {
             NSSound.beep()
             return
         }
-        apply(action, to: window, pid: app.processIdentifier)
+        apply(action, to: window, pid: app.processIdentifier, repeatHalfToAdjacent: repeatHalfToAdjacent)
     }
 
     /// 특정 창에 동작 적용 (드래그 스냅에서도 사용).
-    static func apply(_ action: WindowAction, to window: AXUIElement, pid: pid_t) {
+    static func apply(_ action: WindowAction, to window: AXUIElement, pid: pid_t, repeatHalfToAdjacent: Bool = false) {
         guard let current = frame(of: window) else { NSSound.beep(); return }
         let wid = AXWindow.windowID(of: window)
         let app = AXUIElementCreateApplication(pid)
@@ -35,14 +35,19 @@ enum WindowManager {
             return
         }
 
-        guard let target = targetFrame(for: action, current: current) else { NSSound.beep(); return }
+        guard let target = targetFrame(for: action, current: current, repeatHalfToAdjacent: repeatHalfToAdjacent) else { NSSound.beep(); return }
         if let wid { restoreMemory.recordArrangement(window: wid, current: current, arranged: target) }
         setFrame(target, of: app, window: window)
         if let wid, let actual = frame(of: window) { restoreMemory.updateArranged(window: wid, actual: actual) }
     }
 
-    static func targetFrame(for action: WindowAction, current: CGRect) -> CGRect? {
-        let screens = axVisibleFrames()
+    static func targetFrame(for action: WindowAction, current: CGRect, repeatHalfToAdjacent: Bool = false) -> CGRect? {
+        let physical = layoutScreens()
+        let screens = physical.map { WindowLayout.axRect(fromCocoa: $0.visibleFrame, primaryScreenHeight: primaryScreenHeight) }
+        if repeatHalfToAdjacent && (action == .leftHalf || action == .rightHalf) {
+            let full = physical.map { WindowLayout.axRect(fromCocoa: $0.frame, primaryScreenHeight: primaryScreenHeight) }
+            return WindowLayout.halfShortcutFrame(for: action, window: current, visibleFrames: screens, fullFrames: full)
+        }
         guard let index = WindowLayout.screenIndex(for: current, screens: screens) else { return nil }
         switch action {
         case .nextDisplay, .previousDisplay:
@@ -64,7 +69,16 @@ enum WindowManager {
 
     /// 모든 화면의 visibleFrame(메뉴바·Dock 제외)을 AX 좌표로.
     static func axVisibleFrames() -> [CGRect] {
-        NSScreen.screens.map { WindowLayout.axRect(fromCocoa: $0.visibleFrame, primaryScreenHeight: primaryScreenHeight) }
+        layoutScreens().map { WindowLayout.axRect(fromCocoa: $0.visibleFrame, primaryScreenHeight: primaryScreenHeight) }
+    }
+
+    private static func layoutScreens() -> [NSScreen] {
+        NSScreen.screens.reduce(into: [NSScreen]()) { result, screen in
+            if let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+               CGDisplayMirrorsDisplay(id.uint32Value) != kCGNullDirectDisplay { return }
+            guard !result.contains(where: { $0.frame == screen.frame }) else { return }
+            result.append(screen)
+        }
     }
 
     /// NSEvent.mouseLocation(좌하단 원점) → AX 좌표.
