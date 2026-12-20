@@ -95,8 +95,12 @@ final class CustomHiDPITests: XCTestCase {
     @MainActor func testConfirmationTimeoutRestores() async {
         let backend = HiDPIFake()
         let controller = CustomHiDPIController(backend: backend, confirmTimeout: 0.02)
+        let restored = expectation(description: "확인 시간 초과 복원")
+        controller.onPendingChange = { change in
+            if change == nil { restored.fulfill() }
+        }
         controller.apply(HiDPIRequest(), to: display())
-        await settle()
+        await fulfillment(of: [restored], timeout: 3)
         XCTAssertNil(controller.pending)
         XCTAssertNil(controller.activeDisplay)
         XCTAssertEqual(backend.restores, 1)
