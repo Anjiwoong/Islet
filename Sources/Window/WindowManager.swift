@@ -73,12 +73,12 @@ enum WindowManager {
     }
 
     private static func layoutScreens() -> [NSScreen] {
-        NSScreen.screens.reduce(into: [NSScreen]()) { result, screen in
-            if let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
-               CGDisplayMirrorsDisplay(id.uint32Value) != kCGNullDirectDisplay { return }
-            guard !result.contains(where: { $0.frame == screen.frame }) else { return }
-            result.append(screen)
+        let screens = NSScreen.screens
+        let mirrored = screens.map { screen in
+            guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return false }
+            return CGDisplayMirrorsDisplay(id.uint32Value) != kCGNullDirectDisplay
         }
+        return WindowLayout.independentScreenIndices(frames: screens.map(\.frame), mirrored: mirrored).map { screens[$0] }
     }
 
     /// NSEvent.mouseLocation(좌하단 원점) → AX 좌표.

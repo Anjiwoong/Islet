@@ -101,7 +101,7 @@ struct WindowSettingsView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("단축키·드래그로 맨 앞 창을 정렬합니다. 단축키는 아래에서 바꿀 수 있습니다.")
                 .foregroundStyle(.secondary)
-            Text("좌우 절반 단축키를 한 번 더 누르면 해당 방향의 인접 화면 같은 절반으로 이동합니다. 그 방향에 화면이 없으면 그대로 유지하며, 길게 누르는 자동 반복은 무시합니다.")
+            Text("좌우 절반 단축키를 한 번 더 누르면 해당 방향의 인접 화면 같은 절반으로 이동합니다. 두 화면이 위아래 배치라면 다른 화면으로 이동합니다. 이동할 화면이 없으면 그대로 유지하며, 길게 누르는 자동 반복은 무시합니다.")
                 .font(.caption).foregroundStyle(.secondary)
 
 

@@ -8,7 +8,8 @@ public enum WindowLayout {
     public enum HorizontalDirection { case left, right }
 
     /// Full display bounds determine physical direction, independently of menu bars,
-    /// docks, backing pixels and screen enumeration order. Vertical stacks are not horizontal neighbors.
+    /// docks, backing pixels and screen enumeration order. With exactly two independent
+    /// vertically stacked screens, either direction goes to the other screen.
     public static func adjacentScreenIndex(from index: Int, direction: HorizontalDirection, screens: [CGRect]) -> Int? {
         guard screens.indices.contains(index) else { return nil }
         let source = screens[index]
@@ -23,7 +24,22 @@ public enum WindowLayout {
             let horizontal = direction == .right ? other.minX - source.maxX : source.minX - other.maxX
             return (overlap > 0 ? 0 : 1, max(0, horizontal), max(0, -overlap), abs(source.midY - other.midY), index)
         }
-        return candidates.min { rank($0) < rank($1) }
+        if let directional = candidates.min(by: { rank($0) < rank($1) }) { return directional }
+        let unique = independentScreenIndices(frames: screens, mirrored: Array(repeating: false, count: screens.count))
+        guard unique.count == 2, let other = unique.first(where: { screens[$0] != source }) else { return nil }
+        let destination = screens[other]
+        let horizontalOverlap = min(source.maxX, destination.maxX) - max(source.minX, destination.minX)
+        let stacked = destination.maxY <= source.minY + 1 || destination.minY >= source.maxY - 1
+        return horizontalOverlap > 1 && stacked ? other : nil
+    }
+
+    /// Mirror destinations and duplicate logical bounds are one workspace, regardless of render scale.
+    public static func independentScreenIndices(frames: [CGRect], mirrored: [Bool]) -> [Int] {
+        guard frames.count == mirrored.count else { return [] }
+        return frames.indices.reduce(into: [Int]()) { result, index in
+            guard !mirrored[index], !result.contains(where: { frames[$0] == frames[index] }) else { return }
+            result.append(index)
+        }
     }
 
     /// The first shortcut snaps locally. A separate press on an already snapped half
